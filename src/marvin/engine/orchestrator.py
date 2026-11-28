@@ -385,7 +385,15 @@ class Orchestrator:
             for part in message_history[last_index].message.parts
         ):
             user_message = message_history.pop(last_index)
-            user_prompt = user_message.message.parts[0].content
+            contents = [part.content for part in user_message.message.parts]
+            if len(contents) == 1:
+                user_prompt = contents[0]
+            else:
+                user_prompt = [
+                    item
+                    for content in contents
+                    for item in ([content] if isinstance(content, str) else content)
+                ]
 
         # otherwise, use a minimal viable user prompt. Pydantic AI requires a
         # user prompt and some providers do not allow empty prompts.
