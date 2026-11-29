@@ -27,6 +27,7 @@ from marvin.engine.events import (
     OrchestratorErrorEvent,
     OrchestratorStartEvent,
 )
+from marvin.engine.llm import UserMessage
 from marvin.engine.streaming import handle_agentlet_events
 from marvin.handlers import AsyncHandler, Handler
 from marvin.handlers.print_handler import PrintHandler
@@ -327,14 +328,17 @@ class Orchestrator:
             from marvin.thread import message_adapter
 
             query = message_adapter.dump_json(memory_messages).decode()
+            recall_messages = []
             for memory in memories:
                 memory_result = {
                     memory.friendly_name(): await memory.search(query=query, n=3)
                 }
-                await self.thread.add_info_message_async(
-                    memory_result,
-                    prefix="Automatically recalled memories",
+                recall_messages.append(
+                    UserMessage(
+                        content=f"Automatically recalled memories: {memory_result}"
+                    )
                 )
+            await self.thread.add_messages_async(recall_messages)
 
     async def _get_messages(
         self, actor: Actor, assigned_tasks: list[Task[Any]]
