@@ -351,21 +351,28 @@ class Orchestrator:
             include_system_messages=False
         )
 
-        # attempt to extract the user message from the last message, if it represents a user prompt
+        # Some providers require a non-empty prompt when the history has no
+        # trailing request that can be extracted as a user prompt.
+        user_prompt: str | Sequence[UserContent] = " "
         if (
             message_history
-            and message_history[-1].message.kind == "request"
-            and message_history[-1].message.parts[0].part_kind == "user-prompt"
+            and (last_message := message_history[-1].message).kind == "request"
         ):
-            message_history, user_prompt = (
-                message_history[:-1],
-                message_history[-1].message.parts[0].content,
-            )
-
-        # otherwise, use a minimal viable user prompt. Pydantic AI requires a
-        # user prompt and some providers do not allow empty prompts.
-        else:
-            user_prompt = " "
+            contents = [
+                part.content
+                for part in last_message.parts
+                if part.part_kind == "user-prompt"
+            ]
+            if contents and len(contents) == len(last_message.parts):
+                message_history = message_history[:-1]
+                if len(contents) == 1:
+                    user_prompt = contents[0]
+                else:
+                    user_prompt = [
+                        item
+                        for content in contents
+                        for item in ([content] if isinstance(content, str) else content)
+                    ]
 
         return user_prompt, [system_prompt] + message_history
 

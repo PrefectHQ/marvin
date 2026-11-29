@@ -1,5 +1,6 @@
 import pytest
 from pydantic_ai import ImageUrl
+from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from marvin import Thread
 from marvin.agents.agent import Agent
@@ -230,3 +231,34 @@ async def test_get_messages_with_complex_user_prompt():
 
     # There should be system message + 2 previous messages (the complex one was extracted)
     assert len(messages) == 3
+
+
+@pytest.mark.asyncio
+async def test_get_messages_preserves_all_user_prompt_parts():
+    thread = Thread()
+    actor = Agent()
+    orchestrator = Orchestrator(tasks=[], thread=thread)
+    task = Task("Test task")
+    image = ImageUrl(url="https://example.com/image.jpg")
+
+    await thread.add_messages_async(
+        [
+            ModelRequest(
+                parts=[
+                    UserPromptPart("First prompt"),
+                    UserPromptPart(["Describe this image:", image]),
+                    UserPromptPart("Last instruction"),
+                ],
+            ),
+        ]
+    )
+
+    user_prompt, messages = await orchestrator._get_messages(actor, [task])
+
+    assert user_prompt == [
+        "First prompt",
+        "Describe this image:",
+        image,
+        "Last instruction",
+    ]
+    assert len(messages) == 1
