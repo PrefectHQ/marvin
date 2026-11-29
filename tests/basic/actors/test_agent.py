@@ -301,3 +301,31 @@ async def test_agent_result_retries_preserve_tool_retry_budget(
     with pytest.raises(UnexpectedModelBehavior, match="retries count of 1"):
         await agentlet.run("call the tool")
     assert calls == 2
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+async def test_agent_result_retries_preserve_generic_end_turn_budget(
+    monkeypatch: pytest.MonkeyPatch, multiple: bool
+):
+    class Success(EndTurn):
+        pass
+
+    class Failure(EndTurn):
+        pass
+
+    requests = 0
+
+    def always_invalid(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal requests
+        requests += 1
+        assert [tool.name for tool in info.output_tools] == ["EndTurn"]
+        return ModelResponse(parts=[ToolCallPart("EndTurn", {})])
+
+    monkeypatch.setattr(marvin.settings, "agent_retries", 4)
+    agentlet = await Agent(model=FunctionModel(always_invalid)).get_agentlet(
+        tools=[], end_turn_tools=[Success, Failure] if multiple else []
+    )
+
+    with pytest.raises(UnexpectedModelBehavior, match="output retries"):
+        await agentlet.run("finish the turn")
+    assert requests == 2
