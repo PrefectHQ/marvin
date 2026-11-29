@@ -205,6 +205,9 @@ class Agent(Actor):
             type_=output_type_for_tool_output,
             name=tool_output_name,
             description=tool_output_description,
+            max_retries=marvin.settings.agent_retries
+            if len(final_end_turn_defs) == 1
+            else None,
         )
 
         agent_kwargs = {
