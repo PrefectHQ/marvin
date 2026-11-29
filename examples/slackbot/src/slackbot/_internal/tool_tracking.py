@@ -5,6 +5,7 @@ pydantic-ai `Hooks` capability, so concurrent Slack turns never share a tally,
 a limit, or a progress message.
 """
 
+import asyncio
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -41,6 +42,7 @@ class ToolCallWatcher:
     progress: Progress | None = None
     task_settings: dict[str, Any] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    _progress_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
 
     def capability(self) -> Hooks[Any]:
         """The capability to pass to `agent.run(capabilities=[...])`."""
@@ -72,20 +74,21 @@ class ToolCallWatcher:
     async def _update_progress(self, tool_name: str) -> None:
         if self.progress is None:
             return
-        lines = [
-            self.progress.header,
-            "",
-            "",
-            f"🔧 Using tool: `{tool_name}`",
-            "",
-            "📊 Tools used:",
-            *(
-                f"  • `{tool}` ({count}x)"
-                for tool, count in sorted(self.counts.items())
-            ),
-        ]
-        try:
-            await self.progress.update("\n".join(lines))
-        except Exception:
-            # a failed progress edit must never fail the tool call
-            pass
+        async with self._progress_lock:
+            lines = [
+                self.progress.header,
+                "",
+                "",
+                f"🔧 Using tool: `{tool_name}`",
+                "",
+                "📊 Tools used:",
+                *(
+                    f"  • `{tool}` ({count}x)"
+                    for tool, count in sorted(self.counts.items())
+                ),
+            ]
+            try:
+                await self.progress.update("\n".join(lines))
+            except Exception:
+                # a failed progress edit must never fail the tool call
+                pass
