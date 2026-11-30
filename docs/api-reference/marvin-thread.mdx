@@ -87,12 +87,12 @@ Main runtime object for managing conversation context.
   ```python
   def add_system_message(self, message: str) -> Message
   ```
-  Add a system message to the thread.
+  Add a system message to the thread and include it in later model calls.
 - **`add_system_message_async`**
   ```python
   async def add_system_message_async(self, message: str) -> Message
   ```
-  Add a system message to the thread.
+  Add a system message to the thread and include it in later model calls.
 - **`add_user_message`**
   ```python
   def add_user_message(self, message: str | Sequence[UserContent]) -> Message
