@@ -33,6 +33,12 @@ message_adapter: TypeAdapter[PydanticAIMessage | list[PydanticAIMessage]] = Type
 )
 
 
+def _has_system_part(message: PydanticAIMessage) -> bool:
+    return isinstance(message, ModelRequest) and any(
+        part.part_kind == "system-prompt" for part in message.parts
+    )
+
+
 @dataclass(kw_only=True)
 class Message:
     id: uuid.UUID = field(default_factory=uuid.uuid4)
@@ -297,11 +303,7 @@ class Thread:
             messages = [db_m.to_message() for db_m in db_messages]
 
             if not include_system_messages:
-                for m in messages:
-                    if isinstance(m.message, ModelRequest) and any(
-                        p.part_kind == "system-prompt" for p in m.message.parts
-                    ):
-                        messages.remove(m)
+                messages = [m for m in messages if not _has_system_part(m.message)]
 
             return messages
 
