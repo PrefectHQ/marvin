@@ -146,15 +146,7 @@ async def handle_agentlet_events(
 
         # Check if we've reached the final End node
         elif pydantic_ai.Agent.is_end_node(node):
-            tool_call_part = None
-            for part in parts.values():
-                if (
-                    isinstance(part, ToolCallPart)
-                    and part.tool_name == node.data.tool_name
-                ):
-                    tool_call_part = part
-                    break
-            if tool_call_part is None:
+            if node.data.tool_call_id is None:
                 raise ValueError(
                     f"No tool call part found for {node.data.tool_name}. This is unexpected."
                 )
@@ -164,7 +156,7 @@ async def handle_agentlet_events(
             yield EndTurnToolResultEvent(
                 actor=actor,
                 result=node.data,
-                tool_call_id=tool_call_part.tool_call_id,
+                tool_call_id=node.data.tool_call_id,
                 tool=tool,
             )
         else:
