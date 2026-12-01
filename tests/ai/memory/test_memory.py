@@ -29,8 +29,11 @@ def test_instructions():
         instructions="when remembering a color, always store it along with the word 'house' e.g. 'red house'",
     )
     a = marvin.Agent(memories=[m])
-    marvin.run("remember the color green", agents=[a])
-    result = marvin.run("what exactly did you remember?", agents=[a])
+    marvin.run("add the color green to your colors memory", agents=[a])
+    result = marvin.run(
+        "search your colors memory and report exactly what is stored for green",
+        agents=[a],
+    )
     assert "green" in result and "house" in result
 
 
