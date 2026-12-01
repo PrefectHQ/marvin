@@ -27,6 +27,7 @@ from marvin.engine.events import (
     OrchestratorErrorEvent,
     OrchestratorStartEvent,
 )
+from marvin.engine.llm import SystemMessage
 from marvin.engine.streaming import handle_agentlet_events
 from marvin.handlers import AsyncHandler, Handler
 from marvin.handlers.print_handler import PrintHandler
@@ -34,7 +35,13 @@ from marvin.instructions import get_instructions
 from marvin.memory.memory import Memory
 from marvin.prompts import Template
 from marvin.tasks.task import Task
-from marvin.thread import Message, Thread, get_current_thread, get_thread
+from marvin.thread import (
+    Message,
+    Thread,
+    _is_replayable,
+    get_current_thread,
+    get_thread,
+)
 from marvin.utilities.logging import get_logger
 
 T = TypeVar("T")
@@ -339,28 +346,39 @@ class Orchestrator:
     async def _get_messages(
         self, actor: Actor, assigned_tasks: list[Task[Any]]
     ) -> tuple[str | Sequence[UserContent], list[Message]]:
-        system_prompt = await self.thread.add_system_message_async(
-            SystemPrompt(
-                actor=actor,
-                instructions=get_instructions(),
-                tasks=assigned_tasks,
-            ).render()
+        rendered_prompt = SystemPrompt(
+            actor=actor,
+            instructions=get_instructions(),
+            tasks=assigned_tasks,
+        ).render()
+        [system_prompt] = await self.thread.add_messages_async(
+            [SystemMessage(rendered_prompt)]
         )
 
-        message_history = await self.thread.get_messages_async(
-            include_system_messages=False
-        )
+        message_history = [
+            m
+            for m in await self.thread.get_messages_async(include_system_messages=True)
+            if _is_replayable(m.message)
+        ]
 
-        # attempt to extract the user message from the last message, if it represents a user prompt
-        if (
-            message_history
-            and message_history[-1].message.kind == "request"
-            and message_history[-1].message.parts[0].part_kind == "user-prompt"
+        # Use the last message as the user prompt if it is one. System messages
+        # added after it stay in the history, so the model sees them before it.
+        last_index = next(
+            (
+                i
+                for i in reversed(range(len(message_history)))
+                if any(
+                    part.part_kind != "system-prompt"
+                    for part in message_history[i].message.parts
+                )
+            ),
+            None,
+        )
+        if last_index is not None and all(
+            part.part_kind == "user-prompt"
+            for part in message_history[last_index].message.parts
         ):
-            message_history, user_prompt = (
-                message_history[:-1],
-                message_history[-1].message.parts[0].content,
-            )
+            user_prompt = message_history.pop(last_index).message.parts[0].content
 
         # otherwise, use a minimal viable user prompt. Pydantic AI requires a
         # user prompt and some providers do not allow empty prompts.
