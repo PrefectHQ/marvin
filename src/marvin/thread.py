@@ -5,9 +5,9 @@ This module provides the Thread class for managing conversation context.
 
 import uuid
 from contextvars import ContextVar
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal, Sequence
+from typing import Any, Sequence
 
 from pydantic import TypeAdapter
 from pydantic_ai.messages import UserContent
@@ -32,10 +32,11 @@ message_adapter: TypeAdapter[PydanticAIMessage | list[PydanticAIMessage]] = Type
     PydanticAIMessage | list[PydanticAIMessage]
 )
 
-# Stored in the metadata of requests with system parts. Rendered prompts and
-# application messages otherwise look the same. Rows without a source may be old
-# rendered prompts, so only messages marked "application" are replayed.
+# Marks requests created by `add_system_message`. Other system messages may be
+# rendered prompts, including old rows and copied run history, where Pydantic AI
+# can drop request metadata. Only marked messages are replayed.
 _SYSTEM_SOURCE_KEY = "marvin_system_source"
+_APPLICATION_SOURCE = "application"
 
 
 def _has_system_part(message: PydanticAIMessage) -> bool:
@@ -44,22 +45,11 @@ def _has_system_part(message: PydanticAIMessage) -> bool:
     )
 
 
-def _with_system_source(
-    message: PydanticAIMessage, source: Literal["application", "orchestrator"]
-) -> PydanticAIMessage:
-    """Record who wrote a system message, keeping any source it already has."""
-    if not _has_system_part(message):
-        return message
-    return replace(
-        message, metadata={_SYSTEM_SOURCE_KEY: source, **(message.metadata or {})}
-    )
-
-
 def _is_replayable(message: PydanticAIMessage) -> bool:
     """Whether a stored message belongs in the history sent to the model."""
     return (
         not _has_system_part(message)
-        or (message.metadata or {}).get(_SYSTEM_SOURCE_KEY) == "application"
+        or (message.metadata or {}).get(_SYSTEM_SOURCE_KEY) == _APPLICATION_SOURCE
     )
 
 
@@ -209,10 +199,7 @@ class Thread:
         async with get_async_session() as session:
             # Create DB message records
             db_messages = [
-                DBMessage.from_message(
-                    thread_id=self.id,
-                    message=_with_system_source(message, "application"),
-                )
+                DBMessage.from_message(thread_id=self.id, message=message)
                 for message in messages
             ]
             session.add_all(db_messages)
@@ -227,7 +214,9 @@ class Thread:
 
     async def add_system_message_async(self, message: str) -> Message:
         """Add a system message to the thread and include it in later model calls."""
-        messages = await self.add_messages_async([SystemMessage(content=message)])
+        system_message = SystemMessage(content=message)
+        system_message.metadata = {_SYSTEM_SOURCE_KEY: _APPLICATION_SOURCE}
+        messages = await self.add_messages_async([system_message])
         return messages[0]
 
     def add_user_message(self, message: str | Sequence[UserContent]) -> Message:

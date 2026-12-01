@@ -46,17 +46,6 @@ def test_get_messages_excludes_adjacent_system_messages():
     assert [m.message.parts[0].content for m in thread.get_messages()] == ["hi"]
 
 
-def test_add_messages_does_not_modify_the_callers_message():
-    thread = Thread()
-    message = SystemMessage("rule")
-    message.metadata = {"key": "value"}
-
-    stored = thread.add_messages([message])[0].message
-
-    assert message.metadata == {"key": "value"}
-    assert stored.metadata["key"] == "value"
-
-
 def test_conversation_flow():
     """Test a complete conversation flow with different message types."""
     thread = Thread()

@@ -4,7 +4,6 @@ import pytest
 from pydantic_ai import ImageUrl
 from pydantic_ai.messages import (
     ModelMessage,
-    ModelRequest,
     SystemPromptPart,
     UserPromptPart,
 )
@@ -182,7 +181,7 @@ async def test_get_messages_replaces_rendered_prompt_and_keeps_system_messages()
 
     await orchestrator._get_messages(Agent(name="EarlierAgent"), [Task("Test task")])
     await thread.add_system_message_async("First rule")
-    await thread.add_messages_async([SystemMessage("Second rule")])
+    await thread.add_system_message_async("Second rule")
     await thread.add_user_message_async("User message")
     await thread.add_agent_message_async("AI response")
     await thread.add_system_message_async("Third rule")
@@ -225,21 +224,6 @@ async def test_get_messages_keeps_user_prompt_before_trailing_system_messages():
     ]
 
 
-async def test_get_messages_preserves_request_with_user_and_system_parts():
-    thread = Thread()
-    orchestrator = Orchestrator(tasks=[], thread=thread)
-    await thread.add_messages_async(
-        [ModelRequest(parts=[UserPromptPart("Question"), SystemPromptPart("Rule")])]
-    )
-
-    user_prompt, messages = await orchestrator._get_messages(
-        Agent(), [Task("Test task")]
-    )
-
-    assert user_prompt == " "
-    assert message_contents(messages)[1:] == ["Question", "Rule"]
-
-
 async def test_get_messages_ignores_system_messages_without_a_source():
     """Rows stored before sources were recorded may be old rendered prompts."""
     thread = Thread()
@@ -255,6 +239,52 @@ async def test_get_messages_ignores_system_messages_without_a_source():
     assert user_prompt == "User message"
     assert len(messages) == 1
     assert "Old prompt" not in message_contents(messages)[0]
+
+    copied = await thread.get_messages_async(include_system_messages=True)
+    other = Thread()
+    await other.add_messages_async([m.message for m in copied])
+    _, messages = await Orchestrator(tasks=[], thread=other)._get_messages(
+        Agent(), [Task("Test task")]
+    )
+    assert "Old prompt" not in message_contents(messages)
+
+
+async def test_rendered_prompt_from_run_history_is_not_replayed():
+    """Pydantic AI drops request metadata when it merges adjacent requests."""
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo):
+        yield {
+            0: DeltaToolCall(
+                name=info.output_tools[0].name, json_args='{"result": "ok"}'
+            )
+        }
+
+    source = Thread()
+    await source.add_user_message_async("Question")
+    agent = Agent(name="EarlierAgent", model=FunctionModel(stream_function=respond))
+    [run] = await Orchestrator(
+        tasks=[Task("Test task", agents=[agent])], thread=source
+    ).run()
+    history = run.result.all_messages()
+    assert [part.part_kind for part in history[0].parts[:2]] == [
+        "system-prompt",
+        "user-prompt",
+    ]
+
+    thread = Thread()
+    await thread.add_messages_async(history)
+    _, messages = await Orchestrator(tasks=[], thread=thread)._get_messages(
+        Agent(name="CurrentAgent"), [Task("Test task")]
+    )
+
+    system_prompts = [
+        part.content
+        for m in messages
+        for part in m.message.parts
+        if isinstance(part, SystemPromptPart)
+    ]
+    assert len(system_prompts) == 1
+    assert "CurrentAgent" in system_prompts[0]
 
 
 async def test_copied_rendered_prompts_are_not_replayed():

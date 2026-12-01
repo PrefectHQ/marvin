@@ -39,7 +39,6 @@ from marvin.thread import (
     Message,
     Thread,
     _is_replayable,
-    _with_system_source,
     get_current_thread,
     get_thread,
 )
@@ -353,7 +352,7 @@ class Orchestrator:
             tasks=assigned_tasks,
         ).render()
         [system_prompt] = await self.thread.add_messages_async(
-            [_with_system_source(SystemMessage(rendered_prompt), "orchestrator")]
+            [SystemMessage(rendered_prompt)]
         )
 
         message_history = [
