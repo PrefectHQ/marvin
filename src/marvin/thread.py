@@ -114,11 +114,8 @@ class LLMCall:
             )
 
 
-# Global context var for current thread
-_current_thread: ContextVar["Thread | None"] = ContextVar(
-    "current_thread",
-    default=None,
-)
+# Store immutable stacks so inherited contexts can change their stack independently.
+_thread_stack: ContextVar[tuple["Thread", ...]] = ContextVar("thread_stack", default=())
 
 # Track the last thread globally
 _last_thread: "Thread | None" = None
@@ -131,7 +128,6 @@ class Thread:
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     parent_id: str | None = None
     _db_thread: bool = field(default=False, init=False, repr=False)
-    _tokens: list[Any] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self):
         if not isinstance(self.id, str):
@@ -427,8 +423,7 @@ class Thread:
 
     def __enter__(self):
         """Set this thread as the current thread in context."""
-        token = _current_thread.set(self)
-        self._tokens.append(token)
+        _thread_stack.set((*_thread_stack.get(), self))
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any):
@@ -436,13 +431,15 @@ class Thread:
         global _last_thread
         # Store this thread as the last thread before resetting current
         _last_thread = self
-        if self._tokens:  # Only reset if we have tokens
-            _current_thread.reset(self._tokens.pop())
+        stack = _thread_stack.get()
+        if stack and stack[-1] is self:
+            _thread_stack.set(stack[:-1])
 
     @classmethod
     def get_current(cls) -> "Thread | None":
         """Get the current thread from context."""
-        return _current_thread.get()
+        stack = _thread_stack.get()
+        return stack[-1] if stack else None
 
 
 def get_current_thread() -> Thread | None:

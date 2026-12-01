@@ -1,3 +1,6 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -18,6 +21,59 @@ from marvin.engine.llm import SystemMessage
 from marvin.engine.orchestrator import Orchestrator
 from marvin.tasks.task import Task
 from marvin.thread import Message
+
+
+async def test_overlapping_runs_restore_their_own_thread_context():
+    shared = Thread()
+    await shared.add_user_message_async("Shared history")
+    first_started, second_started = asyncio.Event(), asyncio.Event()
+    finish_first, finish_second = asyncio.Event(), asyncio.Event()
+
+    async def run(started: asyncio.Event, finish: asyncio.Event, text: str) -> None:
+        async def respond(
+            messages: list[ModelMessage], info: AgentInfo
+        ) -> AsyncIterator[dict[int, DeltaToolCall]]:
+            assert Thread.get_current() is shared
+            started.set()
+            await finish.wait()
+            yield {
+                0: DeltaToolCall(
+                    name=info.output_tools[0].name,
+                    json_args=json.dumps({"result": text}),
+                )
+            }
+
+        inherited = Thread.get_current()
+        previous = Thread()
+        with previous:
+            assert (
+                await marvin.run_async(
+                    "Run a task",
+                    agents=[Agent(model=FunctionModel(stream_function=respond))],
+                    thread=shared,
+                )
+                == text
+            )
+            assert Thread.get_current() is previous
+        assert Thread.get_current() is inherited
+
+    async def run_second() -> None:
+        await first_started.wait()
+        await run(second_started, finish_second, "second")
+
+    async with asyncio.timeout(5):
+        first = asyncio.create_task(run(first_started, finish_first, "first"))
+        second = asyncio.create_task(run_second())
+        try:
+            await second_started.wait()
+            finish_first.set()
+            await first
+            finish_second.set()
+            await second
+        finally:
+            first.cancel()
+            second.cancel()
+            await asyncio.gather(first, second, return_exceptions=True)
 
 
 @pytest.mark.asyncio
