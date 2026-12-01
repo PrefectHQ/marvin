@@ -1,5 +1,7 @@
-import pydantic_ai.messages as messages
+from collections.abc import AsyncIterator
+
 import pytest
+from pydantic_ai import messages
 from pydantic_ai.messages import (
     PartDeltaEvent,
     PartStartEvent,
@@ -8,9 +10,13 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolCallPartDelta,
 )
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
+import marvin
 from marvin import Agent
+from marvin.engine.events import EndTurnToolResultEvent
 from marvin.engine.streaming import _process_pydantic_event
+from marvin.handlers.handlers import Handler
 
 
 def test_incomplete_tool_call_snapshot():
@@ -40,6 +46,35 @@ def test_interleaved_streaming_parts():
     assert results[2].snapshot.content == "Checking weather"
     assert results[3].snapshot.args_as_dict() == {"city": "Chicago"}
     assert results[3].tool_call_id == "call-1"
+
+
+async def test_end_turn_result_uses_the_call_that_produced_the_output():
+    async def respond(
+        history: list[messages.ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[dict[int, DeltaToolCall]]:
+        name = info.output_tools[0].name
+        yield {
+            0: DeltaToolCall(name=name, json_args="{}", tool_call_id="invalid"),
+            1: DeltaToolCall(
+                name=name, json_args='{"result": "ok"}', tool_call_id="accepted"
+            ),
+        }
+
+    results: list[EndTurnToolResultEvent] = []
+
+    class RecordResults(Handler):
+        def on_end_turn_tool_result(self, event: EndTurnToolResultEvent) -> None:
+            results.append(event)
+
+    result = await marvin.run_async(
+        "End the turn",
+        agents=[Agent(model=FunctionModel(stream_function=respond))],
+        handlers=[RecordResults()],
+    )
+    assert result == "ok"
+    [event] = results
+    assert event.result.tool_call_id == "accepted"
+    assert event.tool_call_id == "accepted"
 
 
 @pytest.mark.parametrize(
