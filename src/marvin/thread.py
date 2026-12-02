@@ -308,20 +308,26 @@ class Thread:
             if after is not None:
                 query = query.where(DBMessage.created_at > after)
 
-            if limit is not None:
+            if limit is not None and include_system_messages:
                 query = query.limit(limit)
 
             result = await session.execute(query)
 
             db_messages = list(result.scalars().all())
-            db_messages.reverse()
-
-            messages = [db_m.to_message() for db_m in db_messages]
 
             if not include_system_messages:
-                messages = [m for m in messages if not _has_system_part(m.message)]
+                messages = []
+                for db_m in db_messages:
+                    msg = db_m.to_message()
+                    if not _has_system_part(msg.message):
+                        messages.append(msg)
+                        if limit is not None and len(messages) >= limit:
+                            break
+                messages.reverse()
+                return messages
 
-            return messages
+            db_messages.reverse()
+            return [db_m.to_message() for db_m in db_messages]
 
     async def get_llm_calls_async(
         self,
