@@ -25,6 +25,14 @@ The default installation includes the OpenAI, Anthropic, and Google provider SDK
 
 See [model configuration](/guides/configure-llms) for other providers. Vector-memory providers have separate dependencies; see [memory](/concepts/memory).
 
+Install the `cli` extra in the same environment to use the Pydantic AI CLI (`pai`).
+
+```bash
+python -m pip install "pydantic-ai-slim[cli]"
+```
+
+Install `pydantic-ai-slim[evals]` for Pydantic Evals or `pydantic-ai-slim[logfire]` for Logfire.
+
 ## Development
 
 ```bash
