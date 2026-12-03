@@ -281,6 +281,25 @@ class TestArrayTypes:
         result = validator.validate_python(["a", "a", "b"])
         assert result == {"a", "b"}
 
+    def test_legacy_positional_items_keep_list_order(self):
+        adapter = TypeAdapter(
+            jsonschema_to_type(
+                {
+                    "type": "array",
+                    "items": [{"type": "string"}, {"type": "integer"}],
+                    "uniqueItems": True,
+                    "minItems": 2,
+                    "maxItems": 3,
+                }
+            )
+        )
+        assert adapter.validate_python(["a", 1]) == ["a", 1]
+        assert adapter.validate_python([1, "a", 1]) == [1, "a", 1]
+        with pytest.raises(ValidationError):
+            adapter.validate_python(["a"])
+        with pytest.raises(ValidationError):
+            adapter.validate_python(["a", 1, "b", 2])
+
     def test_unique_nested_arrays(self):
         adapter = TypeAdapter(
             jsonschema_to_type(

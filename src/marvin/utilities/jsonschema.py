@@ -238,7 +238,7 @@ def create_array_type(
         item_type = schema_to_type(items, schemas)
 
     base = list[item_type]
-    if schema.get("uniqueItems"):
+    if schema.get("uniqueItems") and not isinstance(items, list):
         # Keep set results for hashable items and compare structured items by value.
         unique_set = Annotated[set[item_type], Field(**constraints)]
         unique_list = Annotated[
