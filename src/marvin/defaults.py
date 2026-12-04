@@ -44,13 +44,12 @@ def override_defaults(**kwargs: Unpack[_Defaults]):
     """
     original_values: dict[str, Any] = {}
 
-    for key, value in kwargs.items():
-        if not hasattr(defaults, key):
-            raise ValueError(f"Invalid default setting: {key}")
-        original_values[key] = getattr(defaults, key)
-        setattr(defaults, key, value)
-
     try:
+        for key, value in kwargs.items():
+            if not hasattr(defaults, key):
+                raise ValueError(f"Invalid default setting: {key}")
+            original_values[key] = getattr(defaults, key)
+            setattr(defaults, key, value)
         yield
     finally:
         for key, value in original_values.items():
