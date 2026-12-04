@@ -1,5 +1,6 @@
 from contextlib import contextmanager
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, fields
 from typing import Any, TypedDict
 
 from pydantic_ai.models import KnownModelName, Model
@@ -15,11 +16,34 @@ class _Defaults(TypedDict):
     memory_provider: NotRequired[str]
 
 
+_default_overrides: ContextVar[dict[str, Any] | None] = ContextVar(
+    "marvin_default_overrides", default=None
+)
+
+
 @dataclass
 class Defaults:
     agent: Agent
     model: KnownModelName | str | Model
     memory_provider: str
+
+    def __getattribute__(self, name: str) -> Any:
+        if name in _DEFAULT_FIELDS and self is globals().get("defaults"):
+            overrides = _default_overrides.get()
+            if overrides is not None and name in overrides:
+                return overrides[name]
+        return super().__getattribute__(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in _DEFAULT_FIELDS and self is globals().get("defaults"):
+            overrides = _default_overrides.get()
+            if overrides is not None and name in overrides:
+                _default_overrides.set({**overrides, name: value})
+                return
+        super().__setattr__(name, value)
+
+
+_DEFAULT_FIELDS = frozenset(field.name for field in fields(Defaults))
 
 
 defaults = Defaults(
@@ -42,16 +66,14 @@ def override_defaults(**kwargs: Unpack[_Defaults]):
         ...     pass
 
     """
-    original_values: dict[str, Any] = {}
-
-    for key, value in kwargs.items():
-        if not hasattr(defaults, key):
+    for key in kwargs:
+        if key not in _DEFAULT_FIELDS:
             raise ValueError(f"Invalid default setting: {key}")
-        original_values[key] = getattr(defaults, key)
-        setattr(defaults, key, value)
 
+    current = _default_overrides.get()
+    updated = {**(current or {}), **kwargs}
+    token = _default_overrides.set(updated)
     try:
         yield
     finally:
-        for key, value in original_values.items():
-            setattr(defaults, key, value)
+        _default_overrides.reset(token)
