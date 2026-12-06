@@ -55,10 +55,17 @@ defaults = Defaults(
 
 @contextmanager
 def override_defaults(**kwargs: Unpack[_Defaults]):
-    """Temporarily override default settings.
+    """Temporarily override default settings for the active execution context.
 
     Any attribute of the defaults object can be temporarily overridden by passing
-    it as a keyword argument.
+    it as a keyword argument. Overrides are stored in a `ContextVar`, so
+    concurrent asyncio tasks and threads remain isolated while child tasks
+    inherit active overrides.
+
+    Assigning directly to an attribute of `defaults` that is currently
+    overridden only affects the innermost active `override_defaults` block and
+    rolls back when that block exits. Assigning to a field not overridden in
+    any active block updates the process-wide default.
 
     Example:
         >>> with override_defaults(model="gpt-4", agent=Agent(name="Custom")):

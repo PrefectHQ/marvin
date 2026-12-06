@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 
 import pytest
 
@@ -51,6 +52,35 @@ class TestOverrideDefaults:
             assert marvin.defaults.model == "mutated-inside-scope"
 
         assert marvin.defaults.model == original_model
+
+    def test_nested_override_rolls_back_direct_assignment_to_outer_field(self):
+        original_model = marvin.defaults.model
+        original_agent = marvin.defaults.agent
+        original_provider = marvin.defaults.memory_provider
+        agent_a = marvin.Agent(name="A")
+
+        def run_in_clean_context():
+            try:
+                with override_defaults(model="model-outer"):
+                    with override_defaults(agent=agent_a):
+                        marvin.defaults.model = "mutated-in-inner"
+                        marvin.defaults.memory_provider = "process-wide-provider"
+                        assert marvin.defaults.model == "mutated-in-inner"
+                        assert marvin.defaults.agent is agent_a
+                        assert (
+                            marvin.defaults.memory_provider == "process-wide-provider"
+                        )
+
+                    assert marvin.defaults.model == "model-outer"
+                    assert marvin.defaults.agent is original_agent
+                    assert marvin.defaults.memory_provider == "process-wide-provider"
+
+                assert marvin.defaults.model == original_model
+                assert marvin.defaults.memory_provider == "process-wide-provider"
+            finally:
+                marvin.defaults.memory_provider = original_provider
+
+        contextvars.Context().run(run_in_clean_context)
 
     async def test_overlapping_async_scopes_exiting_in_entry_order(self):
         original_model = marvin.defaults.model
