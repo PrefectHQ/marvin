@@ -54,12 +54,12 @@ class TestOverrideDefaults:
         assert marvin.defaults.model == original_model
 
     def test_nested_override_rolls_back_direct_assignment_to_outer_field(self):
-        original_model = marvin.defaults.model
-        original_agent = marvin.defaults.agent
-        original_provider = marvin.defaults.memory_provider
         agent_a = marvin.Agent(name="A")
 
         def run_in_clean_context():
+            original_model = marvin.defaults.model
+            original_agent = marvin.defaults.agent
+            original_provider = marvin.defaults.memory_provider
             try:
                 with override_defaults(model="model-outer"):
                     with override_defaults(agent=agent_a):
