@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Sequence, TypeVar
 
+from pydantic import TypeAdapter
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import UserContent
@@ -47,6 +48,8 @@ from marvin.utilities.logging import get_logger
 T = TypeVar("T")
 
 logger = get_logger(__name__)
+
+_memory_messages_adapter: TypeAdapter[list[Message]] = TypeAdapter(list[Message])
 
 # Global context var for current orchestrator
 _current_orchestrator: ContextVar["Orchestrator|None"] = ContextVar(
@@ -330,10 +333,7 @@ class Orchestrator:
             memories.update([m for m in actor.get_memories() if m.auto_use])
         if memories:
             memory_messages = await self.thread.get_messages_async(limit=3)
-            # Import here to avoid circular import
-            from marvin.thread import message_adapter
-
-            query = message_adapter.dump_json(memory_messages).decode()
+            query = _memory_messages_adapter.dump_json(memory_messages).decode()
             for memory in memories:
                 memory_result = {
                     memory.friendly_name(): await memory.search(query=query, n=3)
