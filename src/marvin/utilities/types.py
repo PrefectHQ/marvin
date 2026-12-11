@@ -14,6 +14,7 @@ from typing import (
     TypeVar,
     get_args,
     get_origin,
+    get_type_hints,
 )
 
 from marvin.utilities.asyncio import run_sync
@@ -332,6 +333,28 @@ class PythonFunction(Generic[P, R]):
         name = kwargs.pop("name", func.__name__)
         docstring = kwargs.pop("docstring", func.__doc__)
         sig = inspect.signature(func)
+        try:
+            return_annotation = get_type_hints(func, include_extras=True).get(
+                "return", sig.return_annotation
+            )
+        except (NameError, TypeError):
+            return_annotation = sig.return_annotation
+            globalns = getattr(inspect.unwrap(func), "__globals__", None)
+            if (
+                return_annotation is not inspect.Signature.empty
+                and globalns is not None
+            ):
+                # A parameter may reference a name imported only for type checking.
+                def return_only() -> None:
+                    pass
+
+                return_only.__annotations__ = {"return": return_annotation}
+                try:
+                    return_annotation = get_type_hints(
+                        return_only, globalns=globalns, include_extras=True
+                    )["return"]
+                except (NameError, TypeError):
+                    pass
         parameters = [
             ParameterModel(
                 name=name,
@@ -362,7 +385,7 @@ class PythonFunction(Generic[P, R]):
             "name": name,
             "docstring": inspect.cleandoc(docstring) if docstring else None,
             "parameters": parameters,
-            "return_annotation": sig.return_annotation,
+            "return_annotation": return_annotation,
             "source_code": source_code,
         }
 
