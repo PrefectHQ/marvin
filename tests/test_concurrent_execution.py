@@ -150,15 +150,39 @@ class TestContextVarHandling:
     """Test ContextVar token handling across async contexts."""
 
     @pytest.mark.asyncio
+    async def test_overlapping_scopes_restore_their_own_actor(self):
+        shared = Agent(name="shared")
+        first_entered = asyncio.Event()
+        second_entered = asyncio.Event()
+        first_exited = asyncio.Event()
+
+        async def first():
+            with Agent(name="first") as parent:
+                with shared:
+                    first_entered.set()
+                    await second_entered.wait()
+                first_exited.set()
+                assert Agent.get_current() is parent
+
+        async def second():
+            await first_entered.wait()
+            with Agent(name="second") as parent:
+                with shared:
+                    second_entered.set()
+                    await first_exited.wait()
+                assert Agent.get_current() is parent
+
+        await asyncio.gather(first(), second())
+
+    @pytest.mark.asyncio
     async def test_actor_context_across_asyncio_gather(self):
         """Test that Actor context management handles asyncio.gather correctly."""
-        from marvin.agents.actor import _current_actor
 
         async def task_with_actor(name):
             actor = Agent(name=f"Agent_{name}")
             # This should not raise an error even with asyncio.gather
             with actor:
-                assert _current_actor.get() == actor
+                assert Agent.get_current() is actor
                 await asyncio.sleep(0.1)  # Simulate async work
             # Context should be reset without errors
             return name
@@ -170,22 +194,20 @@ class TestContextVarHandling:
 
         assert results == ["1", "2", "3"]
         # Context should be None after all tasks complete
-        assert _current_actor.get() is None
+        assert Agent.get_current() is None
 
     def test_actor_context_sequential(self):
         """Test that Actor context works normally in sequential execution."""
-        from marvin.agents.actor import _current_actor
-
         actor1 = Agent(name="Sequential_1")
         actor2 = Agent(name="Sequential_2")
 
         # Test nested contexts work correctly
-        assert _current_actor.get() is None
+        assert Agent.get_current() is None
 
         with actor1:
-            assert _current_actor.get() == actor1
+            assert Agent.get_current() is actor1
             with actor2:
-                assert _current_actor.get() == actor2
-            assert _current_actor.get() == actor1
+                assert Agent.get_current() is actor2
+            assert Agent.get_current() is actor1
 
-        assert _current_actor.get() is None
+        assert Agent.get_current() is None

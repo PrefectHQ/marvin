@@ -21,11 +21,7 @@ if TYPE_CHECKING:
     from marvin.engine.end_turn import EndTurn
     from marvin.handlers.handlers import AsyncHandler, Handler
 T = TypeVar("T")
-# Global context var for current actor
-_current_actor: ContextVar["Actor | None"] = ContextVar(
-    "current_actor",
-    default=None,
-)
+_actor_stack: ContextVar[tuple["Actor", ...]] = ContextVar("actor_stack", default=())
 
 
 @dataclass(kw_only=True)
@@ -62,36 +58,25 @@ class Actor(ABC):
 
     prompt: str | Path = field(repr=False)
 
-    _tokens: list[Any] = field(default_factory=list, init=False, repr=False)
-
     def __hash__(self) -> int:
         return hash(self.id)
 
     def __enter__(self):
         """Set this actor as the current actor in context."""
-        token = _current_actor.set(self)
-        self._tokens.append(token)
+        _actor_stack.set((*_actor_stack.get(), self))
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any):
         """Reset the current actor in context."""
-        if self._tokens:  # Only reset if we have tokens
-            try:
-                _current_actor.reset(self._tokens.pop())
-            except ValueError as e:
-                # Token was created in a different async context (e.g., asyncio.gather)
-                # This happens when tasks run concurrently and is expected behavior
-                if "was created in a different Context" in str(e):
-                    # This is the expected concurrent execution case - ignore safely
-                    pass
-                else:
-                    # Some other ValueError - re-raise it
-                    raise
+        stack = _actor_stack.get()
+        if stack:
+            _actor_stack.set(stack[:-1])
 
     @classmethod
     def get_current(cls) -> "Actor | None":
         """Get the current actor from context."""
-        return _current_actor.get()
+        stack = _actor_stack.get()
+        return stack[-1] if stack else None
 
     @abstractmethod
     async def get_agentlet(
