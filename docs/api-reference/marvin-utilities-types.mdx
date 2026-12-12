@@ -115,6 +115,11 @@ Attributes:
   
   Returns:
       PythonFunction: The created PythonFunction instance, with the return value of the function call set as an attribute.
+- **`from_function_call_async`**
+  ```python
+  async def from_function_call_async(cls, func: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> PythonFunction[P, R]
+  ```
+  Collect function-call context, awaiting its coroutine in the caller's loop.
 
 ## Functions
 
