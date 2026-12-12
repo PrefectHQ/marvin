@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -14,10 +15,67 @@ import marvin
 from marvin import Thread
 from marvin.agents.agent import Agent
 from marvin.database import DBMessage, get_async_session
-from marvin.engine.llm import SystemMessage
+from marvin.engine.llm import AgentMessage, SystemMessage, UserMessage
 from marvin.engine.orchestrator import Orchestrator
+from marvin.memory.memory import Memory, MemoryProvider
 from marvin.tasks.task import Task
 from marvin.thread import Message
+
+
+async def test_automatic_memory_uses_latest_visible_messages() -> None:
+    class RecordingMemoryProvider(MemoryProvider):
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        async def add(self, memory_key: str, content: str) -> str:
+            raise NotImplementedError
+
+        async def delete(self, memory_key: str, memory_id: str) -> None:
+            raise NotImplementedError
+
+        async def search(
+            self, memory_key: str, query: str, n: int = 20
+        ) -> dict[str, str]:
+            self.queries.append(query)
+            return {}
+
+    provider = RecordingMemoryProvider()
+    memory = Memory(key="history_regression", provider=provider, auto_use=True)
+    thread = Thread()
+    await thread._ensure_thread_exists()
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    history = [
+        UserMessage("obsolete dialogue"),
+        UserMessage("Remember the red folder."),
+        AgentMessage("I will use the red folder."),
+        UserMessage("Find it tomorrow."),
+        SystemMessage("Keep future answers concise."),
+        SystemMessage("Use metric units."),
+        SystemMessage("Another hidden rule."),
+    ]
+    async with get_async_session() as session:
+        session.add_all(
+            DBMessage.from_message(
+                thread.id, message, created_at=start + timedelta(seconds=index)
+            )
+            for index, message in enumerate(history)
+        )
+
+    await Orchestrator(tasks=[], thread=thread)._check_memories(
+        actor=Agent(memories=[memory]), assigned_tasks=[]
+    )
+
+    assert len(provider.queries) == 1
+    query = provider.queries[0]
+    assert "obsolete dialogue" not in query
+    assert "Keep future answers concise." not in query
+    assert "Use metric units." not in query
+    assert "Another hidden rule." not in query
+    assert (
+        query.index("Remember the red folder.")
+        < query.index("I will use the red folder.")
+        < query.index("Find it tomorrow.")
+    )
 
 
 @pytest.mark.asyncio
