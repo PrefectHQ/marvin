@@ -4,6 +4,7 @@ import pytest
 from pydantic_ai import ImageUrl
 from pydantic_ai.messages import (
     ModelMessage,
+    ModelRequest,
     SystemPromptPart,
     UserPromptPart,
 )
@@ -31,7 +32,7 @@ async def test_get_messages_empty_thread():
     tasks = [task]
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     assert user_prompt == " "  # Default minimal prompt
@@ -53,7 +54,7 @@ async def test_get_messages_with_user_content():
     await thread.add_user_message_async("Test user prompt")
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     assert user_prompt == "Test user prompt"
@@ -79,7 +80,7 @@ async def test_get_messages_with_multiple_messages():
     await thread.add_user_message_async("Third user message")
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     assert user_prompt == "Third user message"
@@ -110,7 +111,7 @@ async def test_get_messages_with_non_user_last_message():
     await thread.add_agent_message_async("Second AI message")
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     assert user_prompt == " "  # Default minimal prompt
@@ -132,7 +133,7 @@ async def test_get_messages_with_multiple_tasks():
     tasks = [task1, task2]
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     assert user_prompt == " "  # Default minimal prompt
@@ -157,7 +158,7 @@ async def test_get_messages_extracts_user_prompt_correctly():
     await thread.add_user_message_async("Latest user prompt")
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     assert user_prompt == "Latest user prompt"
@@ -188,7 +189,7 @@ async def test_get_messages_replaces_rendered_prompt_and_keeps_system_messages()
     await thread.add_user_message_async("Final user message")
 
     for _ in range(2):
-        user_prompt, messages = await orchestrator._get_messages(
+        user_prompt, messages, _ = await orchestrator._get_messages(
             Agent(name="CurrentAgent"), [Task("Test task")]
         )
         rendered, *history = message_contents(messages)
@@ -212,7 +213,7 @@ async def test_get_messages_keeps_user_prompt_before_trailing_system_messages():
     await thread.add_system_message_async("First rule")
     await thread.add_system_message_async("Second rule")
 
-    user_prompt, messages = await orchestrator._get_messages(
+    user_prompt, messages, _ = await orchestrator._get_messages(
         Agent(), [Task("Test task")]
     )
 
@@ -232,7 +233,7 @@ async def test_get_messages_ignores_system_messages_without_a_source():
     async with get_async_session() as session:
         session.add(DBMessage.from_message(thread.id, SystemMessage("Old prompt")))
 
-    user_prompt, messages = await orchestrator._get_messages(
+    user_prompt, messages, _ = await orchestrator._get_messages(
         Agent(), [Task("Test task")]
     )
 
@@ -243,7 +244,7 @@ async def test_get_messages_ignores_system_messages_without_a_source():
     copied = await thread.get_messages_async(include_system_messages=True)
     other = Thread()
     await other.add_messages_async([m.message for m in copied])
-    _, messages = await Orchestrator(tasks=[], thread=other)._get_messages(
+    _, messages, _ = await Orchestrator(tasks=[], thread=other)._get_messages(
         Agent(), [Task("Test task")]
     )
     assert "Old prompt" not in message_contents(messages)
@@ -273,7 +274,7 @@ async def test_rendered_prompt_from_run_history_is_not_replayed():
 
     thread = Thread()
     await thread.add_messages_async(history)
-    _, messages = await Orchestrator(tasks=[], thread=thread)._get_messages(
+    _, messages, _ = await Orchestrator(tasks=[], thread=thread)._get_messages(
         Agent(name="CurrentAgent"), [Task("Test task")]
     )
 
@@ -297,7 +298,7 @@ async def test_copied_rendered_prompts_are_not_replayed():
 
     thread = Thread()
     await thread.add_messages_async([m.message for m in copied])
-    _, messages = await Orchestrator(tasks=[], thread=thread)._get_messages(
+    _, messages, _ = await Orchestrator(tasks=[], thread=thread)._get_messages(
         Agent(name="CurrentAgent"), [Task("Test task")]
     )
 
@@ -382,7 +383,7 @@ async def test_get_messages_with_complex_user_prompt():
     await thread.add_user_message_async(text_and_image)
 
     # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, tasks)
 
     # Assertions
     # The entire complex message should be returned as the user prompt
@@ -390,3 +391,34 @@ async def test_get_messages_with_complex_user_prompt():
 
     # There should be system message + 2 previous messages (the complex one was extracted)
     assert len(messages) == 3
+
+
+@pytest.mark.asyncio
+async def test_get_messages_preserves_all_user_prompt_parts():
+    thread = Thread()
+    actor = Agent()
+    orchestrator = Orchestrator(tasks=[], thread=thread)
+    task = Task("Test task")
+    image = ImageUrl(url="https://example.com/image.jpg")
+
+    await thread.add_messages_async(
+        [
+            ModelRequest(
+                parts=[
+                    UserPromptPart("First prompt"),
+                    UserPromptPart(["Describe this image:", image]),
+                    UserPromptPart("Last instruction"),
+                ],
+            ),
+        ]
+    )
+
+    user_prompt, messages, _ = await orchestrator._get_messages(actor, [task])
+
+    assert user_prompt == [
+        "First prompt",
+        "Describe this image:",
+        image,
+        "Last instruction",
+    ]
+    assert len(messages) == 1

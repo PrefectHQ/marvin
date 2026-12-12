@@ -190,7 +190,7 @@ class Orchestrator:
         await self._check_memories(actor=actor, assigned_tasks=assigned_tasks)
 
         # --- get messages
-        user_prompt, prompt_messages = await self._get_messages(
+        user_prompt, prompt_messages, user_message = await self._get_messages(
             actor=actor, assigned_tasks=assigned_tasks
         )
 
@@ -224,7 +224,12 @@ class Orchestrator:
         await DBLLMCall.create(
             thread_id=self.thread.id,
             usage=run.usage,
-            prompt_messages=prompt_messages,
+            # The extracted user message reached the model after message_history.
+            prompt_messages=(
+                prompt_messages + [user_message]
+                if user_message is not None
+                else prompt_messages
+            ),
             completion_messages=completion_messages,
         )
 
@@ -345,7 +350,7 @@ class Orchestrator:
 
     async def _get_messages(
         self, actor: Actor, assigned_tasks: list[Task[Any]]
-    ) -> tuple[str | Sequence[UserContent], list[Message]]:
+    ) -> tuple[str | Sequence[UserContent], list[Message], Message | None]:
         rendered_prompt = SystemPrompt(
             actor=actor,
             instructions=get_instructions(),
@@ -374,18 +379,28 @@ class Orchestrator:
             ),
             None,
         )
+        user_message = None
         if last_index is not None and all(
             part.part_kind == "user-prompt"
             for part in message_history[last_index].message.parts
         ):
-            user_prompt = message_history.pop(last_index).message.parts[0].content
+            user_message = message_history.pop(last_index)
+            contents = [part.content for part in user_message.message.parts]
+            if len(contents) == 1:
+                user_prompt = contents[0]
+            else:
+                user_prompt = [
+                    item
+                    for content in contents
+                    for item in ([content] if isinstance(content, str) else content)
+                ]
 
         # otherwise, use a minimal viable user prompt. Pydantic AI requires a
         # user prompt and some providers do not allow empty prompts.
         else:
             user_prompt = " "
 
-        return user_prompt, [system_prompt] + message_history
+        return user_prompt, [system_prompt] + message_history, user_message
 
     @classmethod
     def get_current(cls) -> "Orchestrator | None":
