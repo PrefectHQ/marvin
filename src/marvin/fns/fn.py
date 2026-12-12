@@ -32,9 +32,7 @@ PROMPT = DEFAULT_PROMPT  # for backwards compatibility
 
 
 def _build_task(
-    func: Callable[P, T],
-    fn_args: tuple[Any, ...],
-    fn_kwargs: dict[str, Any],
+    model: PythonFunction[P, T],
     instructions: str | None = None,
     agent: Agent | None = None,
     prompt: str | None = None,
@@ -42,9 +40,7 @@ def _build_task(
     """Build a Task for predicting the output of a Python function.
 
     Args:
-        func: The function to predict output for
-        fn_args: Positional arguments that would be passed to the function
-        fn_kwargs: Keyword arguments that would be passed to the function
+        model: The function definition, bound arguments, and collected context
         instructions: Optional instructions to guide the prediction
         agent: Optional custom agent to use
         prompt: Optional prompt to use for the task. If not provided, the default
@@ -53,8 +49,6 @@ def _build_task(
         A Task configured to predict the function's output
     """
     context: dict[str, Any] = {}
-
-    model = PythonFunction[P, T].from_function_call(func, *fn_args, **fn_kwargs)
 
     # Get the return annotation, defaulting to str if not specified
     original_return_annotation = model.return_annotation
@@ -86,7 +80,7 @@ def _build_task(
     assert model.return_annotation is not None, "No return annotation found"
 
     return marvin.Task[T](
-        name=f"Predict output of {func.__name__}",
+        name=f"Predict output of {model.name}",
         instructions=prompt or DEFAULT_PROMPT,
         context=context,
         result_type=model.return_annotation,
@@ -169,9 +163,7 @@ def fn(
         ) -> marvin.Task[T]:
             """Return a Task configured to predict this function's output."""
             return _build_task(
-                f,
-                args,
-                kwargs,
+                PythonFunction[P, T].from_function_call(f, *args, **kwargs),
                 instructions=_instructions or instructions,
                 agent=_agent or agent,
                 prompt=prompt,
@@ -209,9 +201,13 @@ async def _fn(
         The predicted output matching the function's return type
 
     """
-    task = _build_task(
-        func, fn_args, fn_kwargs, instructions=instructions, agent=agent, prompt=prompt
-    )
+    if inspect.iscoroutinefunction(func):
+        model = await PythonFunction[P, T].from_function_call_async(
+            func, *fn_args, **fn_kwargs
+        )
+    else:
+        model = PythonFunction[P, T].from_function_call(func, *fn_args, **fn_kwargs)
+    task = _build_task(model, instructions=instructions, agent=agent, prompt=prompt)
     result = await task.run_async(thread=thread)
 
     if "JSON result" in task.context:

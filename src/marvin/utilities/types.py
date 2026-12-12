@@ -397,6 +397,32 @@ class PythonFunction(Generic[P, R]):
         if inspect.iscoroutine(return_value):
             return_value = run_sync(return_value)
 
+        return cls._from_bound_call(func, bound, return_value)
+
+    @classmethod
+    async def from_function_call_async(
+        cls,
+        func: Callable[P, R],
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> "PythonFunction[P, R]":
+        """Collect function-call context, awaiting its coroutine in the caller's loop."""
+        bound = inspect.signature(func).bind(*args, **kwargs)
+        bound.apply_defaults()
+
+        return_value = func(*bound.args, **bound.kwargs)
+        if inspect.iscoroutine(return_value):
+            return_value = await return_value
+
+        return cls._from_bound_call(func, bound, return_value)
+
+    @classmethod
+    def _from_bound_call(
+        cls,
+        func: Callable[P, R],
+        bound: inspect.BoundArguments,
+        return_value: Any,
+    ) -> "PythonFunction[P, R]":
         # render the docstring with the bound arguments, if it was supplied as jinja
         docstring = jinja_env.from_string(func.__doc__ or "").render(
             **dict(bound.arguments.items()),
