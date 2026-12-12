@@ -1,8 +1,20 @@
+from typing import Any
+
 import pytest
 from pydantic_ai import ImageUrl
+from pydantic_ai.messages import (
+    ModelMessage,
+    SystemPromptPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.profiles import ModelProfile
 
+import marvin
 from marvin import Thread
 from marvin.agents.agent import Agent
+from marvin.database import DBMessage, get_async_session
+from marvin.engine.llm import SystemMessage
 from marvin.engine.orchestrator import Orchestrator
 from marvin.tasks.task import Task
 from marvin.thread import Message
@@ -159,45 +171,193 @@ async def test_get_messages_extracts_user_prompt_correctly():
     assert message_kinds == ["request", "response", "request", "response"]
 
 
-@pytest.mark.asyncio
-async def test_get_messages_ignores_previous_system_messages():
-    """Test that _get_messages ignores previous system messages from the history."""
-    # Create objects directly in the test
-    thread = Thread()
-    actor = Agent()
-    orchestrator = Orchestrator(tasks=[], thread=thread)
-    task = Task("Test task")
-    tasks = [task]
+def message_contents(messages: list[Message]) -> list[str]:
+    return [part.content for m in messages for part in m.message.parts]
 
-    # Add system messages and other messages to the thread
-    await thread.add_system_message_async("First system message to ignore")
+
+async def test_get_messages_replaces_rendered_prompt_and_keeps_system_messages():
+    thread = Thread()
+    orchestrator = Orchestrator(tasks=[], thread=thread)
+
+    await orchestrator._get_messages(Agent(name="EarlierAgent"), [Task("Test task")])
+    await thread.add_system_message_async("First rule")
+    await thread.add_system_message_async("Second rule")
     await thread.add_user_message_async("User message")
     await thread.add_agent_message_async("AI response")
-    await thread.add_system_message_async("Second system message to ignore")
+    await thread.add_system_message_async("Third rule")
     await thread.add_user_message_async("Final user message")
 
-    # Call the method
-    user_prompt, messages = await orchestrator._get_messages(actor, tasks)
+    for _ in range(2):
+        user_prompt, messages = await orchestrator._get_messages(
+            Agent(name="CurrentAgent"), [Task("Test task")]
+        )
+        rendered, *history = message_contents(messages)
 
-    # Assertions
-    assert user_prompt == "Final user message"
+        assert user_prompt == "Final user message"
+        assert "CurrentAgent" in rendered
+        assert history == [
+            "First rule",
+            "Second rule",
+            "User message",
+            "AI response",
+            "Third rule",
+        ]
 
-    # The returned messages should only contain one system message (the new one)
-    # and ignore all previous system messages from the history
-    system_messages = [
-        msg for msg in messages if msg.message.parts[0].part_kind == "system-prompt"
+
+async def test_get_messages_keeps_user_prompt_before_trailing_system_messages():
+    thread = Thread()
+    orchestrator = Orchestrator(tasks=[], thread=thread)
+    await thread.add_agent_message_async("AI response")
+    await thread.add_user_message_async("User message")
+    await thread.add_system_message_async("First rule")
+    await thread.add_system_message_async("Second rule")
+
+    user_prompt, messages = await orchestrator._get_messages(
+        Agent(), [Task("Test task")]
+    )
+
+    assert user_prompt == "User message"
+    assert message_contents(messages)[1:] == [
+        "AI response",
+        "First rule",
+        "Second rule",
     ]
-    assert len(system_messages) == 1
 
-    # Verify the content of non-system messages
-    non_system_messages = [
-        msg for msg in messages if msg.message.parts[0].part_kind != "system-prompt"
+
+async def test_get_messages_ignores_system_messages_without_a_source():
+    """Rows stored before sources were recorded may be old rendered prompts."""
+    thread = Thread()
+    orchestrator = Orchestrator(tasks=[], thread=thread)
+    await thread.add_user_message_async("User message")
+    async with get_async_session() as session:
+        session.add(DBMessage.from_message(thread.id, SystemMessage("Old prompt")))
+
+    user_prompt, messages = await orchestrator._get_messages(
+        Agent(), [Task("Test task")]
+    )
+
+    assert user_prompt == "User message"
+    assert len(messages) == 1
+    assert "Old prompt" not in message_contents(messages)[0]
+
+    copied = await thread.get_messages_async(include_system_messages=True)
+    other = Thread()
+    await other.add_messages_async([m.message for m in copied])
+    _, messages = await Orchestrator(tasks=[], thread=other)._get_messages(
+        Agent(), [Task("Test task")]
+    )
+    assert "Old prompt" not in message_contents(messages)
+
+
+async def test_rendered_prompt_from_run_history_is_not_replayed():
+    """Pydantic AI drops request metadata when it merges adjacent requests."""
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo):
+        yield {
+            0: DeltaToolCall(
+                name=info.output_tools[0].name, json_args='{"result": "ok"}'
+            )
+        }
+
+    source = Thread()
+    await source.add_user_message_async("Question")
+    agent = Agent(name="EarlierAgent", model=FunctionModel(stream_function=respond))
+    [run] = await Orchestrator(
+        tasks=[Task("Test task", agents=[agent])], thread=source
+    ).run()
+    history = run.result.all_messages()
+    assert [part.part_kind for part in history[0].parts[:2]] == [
+        "system-prompt",
+        "user-prompt",
     ]
-    assert len(non_system_messages) == 2  # User message and AI response
 
-    # Verify the content of these messages
-    assert non_system_messages[0].message.parts[0].content == "User message"
-    assert non_system_messages[1].message.parts[0].content == "AI response"
+    thread = Thread()
+    await thread.add_messages_async(history)
+    _, messages = await Orchestrator(tasks=[], thread=thread)._get_messages(
+        Agent(name="CurrentAgent"), [Task("Test task")]
+    )
+
+    system_prompts = [
+        part.content
+        for m in messages
+        for part in m.message.parts
+        if isinstance(part, SystemPromptPart)
+    ]
+    assert len(system_prompts) == 1
+    assert "CurrentAgent" in system_prompts[0]
+
+
+async def test_copied_rendered_prompts_are_not_replayed():
+    source = Thread()
+    await Orchestrator(tasks=[], thread=source)._get_messages(
+        Agent(name="EarlierAgent"), [Task("Test task")]
+    )
+    await source.add_system_message_async("Rule")
+    copied = await source.get_messages_async(include_system_messages=True)
+
+    thread = Thread()
+    await thread.add_messages_async([m.message for m in copied])
+    _, messages = await Orchestrator(tasks=[], thread=thread)._get_messages(
+        Agent(name="CurrentAgent"), [Task("Test task")]
+    )
+
+    assert "CurrentAgent" in message_contents(messages)[0]
+    assert message_contents(messages)[1:] == ["Rule"]
+
+
+@pytest.mark.parametrize(
+    "inline, expected",
+    [
+        (True, ("system-prompt", "Reply only in German.")),
+        # Pydantic AI tags the message when a model has no inline system role.
+        (False, ("user-prompt", "<system>Reply only in German.</system>")),
+    ],
+)
+async def test_system_messages_reach_the_model_on_every_run(
+    inline: bool, expected: tuple[str, str]
+):
+    requests: list[list[tuple[str, Any]]] = []
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo):
+        requests.append(
+            [
+                (part.part_kind, part.content)
+                for message in messages
+                for part in message.parts
+                if isinstance(part, (SystemPromptPart, UserPromptPart))
+            ]
+        )
+        yield {
+            0: DeltaToolCall(
+                name=info.output_tools[0].name, json_args='{"result": "ok"}'
+            )
+        }
+
+    thread = Thread()
+    model = FunctionModel(
+        stream_function=respond,
+        profile=ModelProfile(supports_inline_system_prompts=inline),
+    )
+    names = ["FirstAgent", "SecondAgent"]
+    await thread.add_agent_message_async("Yes, all lines are running.")
+    rule = await thread.add_system_message_async("Reply only in German.")
+
+    for name in names:
+        agent = Agent(name=name, model=model)
+        assert await marvin.run_async("Hi", agents=[agent], thread=thread) == "ok"
+
+    assert len(requests) == 2
+    for (rendered, *rest), name in zip(requests, names):
+        assert name in rendered[1]
+        assert rest.count(expected) == 1
+        rest.remove(expected)
+        assert all(kind == "user-prompt" for kind, _ in rest)
+
+    calls = await thread.get_llm_calls_async()
+    assert len(calls) == 2
+    for call in calls:
+        recorded = await call.get_messages_async()
+        assert rule.id in [m.id for m in recorded.prompt]
 
 
 @pytest.mark.asyncio
