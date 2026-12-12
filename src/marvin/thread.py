@@ -263,7 +263,8 @@ class Thread:
         Args:
             before: Only return messages before this timestamp
             after: Only return messages after this timestamp
-            limit: Maximum number of messages to return
+            limit: Maximum number of messages to return after system-message filtering.
+                Returns the newest matching messages, in chronological order.
             include_system_messages: Whether to include system messages
         Returns:
             List of messages in chronological order
@@ -289,7 +290,8 @@ class Thread:
         Args:
             before: Only return messages before this timestamp
             after: Only return messages after this timestamp
-            limit: Maximum number of messages to return
+            limit: Maximum number of messages to return after system-message filtering.
+                Returns the newest matching messages, in chronological order.
             include_system_messages: Whether to include system messages
         Returns:
             List of messages in chronological order
@@ -307,6 +309,25 @@ class Thread:
                 query = query.where(DBMessage.created_at < before)
             if after is not None:
                 query = query.where(DBMessage.created_at > after)
+
+            if not include_system_messages and limit is not None and limit > 0:
+                # Hidden rows must not consume the requested history window.
+                # Stream batches so we can stop once enough visible rows are found.
+                stream = await session.stream_scalars(
+                    query.execution_options(yield_per=100)
+                )
+                messages: list[Message] = []
+                try:
+                    async for db_message in stream:
+                        message = db_message.to_message()
+                        if not _has_system_part(message.message):
+                            messages.append(message)
+                            if len(messages) == limit:
+                                break
+                finally:
+                    await stream.close()
+                messages.reverse()
+                return messages
 
             if limit is not None:
                 query = query.limit(limit)
