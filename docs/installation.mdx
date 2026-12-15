@@ -21,7 +21,17 @@ Export credentials for your provider before running a model request. OpenAI is t
 export OPENAI_API_KEY="your-api-key"
 ```
 
+The default installation includes the OpenAI, Anthropic, and Google provider SDKs and the MCP client. Install additional provider SDKs using their [Pydantic AI extras](https://pydantic.dev/docs/ai/overview/install/#slim-install).
+
 See [model configuration](/guides/configure-llms) for other providers. Vector-memory providers have separate dependencies; see [memory](/concepts/memory).
+
+Install the `cli` extra in the same environment to use the Pydantic AI CLI (`pai`).
+
+```bash
+python -m pip install "pydantic-ai-slim[cli]"
+```
+
+Install `pydantic-ai-slim[evals]` for Pydantic Evals or `pydantic-ai-slim[logfire]` for Logfire.
 
 ## Development
 
