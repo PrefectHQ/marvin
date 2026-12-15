@@ -244,5 +244,23 @@
     },
     "search": {
         "prompt": "Ask Marvin..."
-    }
+    },
+    "redirects": [
+        {
+            "source": "/welcome/what_is_marvin",
+            "destination": "/welcome"
+        },
+        {
+            "source": "/concepts/memory.",
+            "destination": "/concepts/memory"
+        },
+        {
+            "source": "/api_reference/utilities/testing",
+            "destination": "/api-reference/marvin-utilities-testing"
+        },
+        {
+            "source": "/docs/text/transformation",
+            "destination": "/functions/cast"
+        }
+    ]
 }
