@@ -323,11 +323,19 @@ class Orchestrator:
     async def _check_memories(
         self, actor: Actor, assigned_tasks: list[Task[Any]]
     ) -> None:
-        memories: set[Memory] = set()
-        for t in assigned_tasks:
-            memories.update([m for m in t.memories if m.auto_use])
+        memories_by_id: dict[int, Memory] = {
+            id(memory): memory
+            for task in assigned_tasks
+            for memory in task.memories
+            if memory.auto_use
+        }
         if isinstance(actor, Agent):
-            memories.update([m for m in actor.get_memories() if m.auto_use])
+            memories_by_id.update(
+                (id(memory), memory)
+                for memory in actor.get_memories()
+                if memory.auto_use
+            )
+        memories = memories_by_id.values()
         if memories:
             memory_messages = await self.thread.get_messages_async(limit=3)
             # Import here to avoid circular import
