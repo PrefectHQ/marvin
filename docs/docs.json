@@ -257,6 +257,10 @@
         {
             "source": "/api_reference/utilities/testing",
             "destination": "/api-reference/marvin-utilities-testing"
+        },
+        {
+            "source": "/docs/text/transformation",
+            "destination": "/functions/cast"
         }
     ]
 }
