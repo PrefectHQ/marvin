@@ -36,6 +36,20 @@ order_number = marvin.run(
 
 Without an explicit or current thread, a call creates a new one.
 
+## Add system messages
+
+Use `add_system_message` to give the model an instruction partway through a conversation. Every later run on the thread includes it:
+
+```python
+import marvin
+
+thread = marvin.Thread(id="support-example")
+thread.add_system_message("From now on, reply only in German.")
+marvin.say("Where is my order?", thread=thread)
+```
+
+System messages keep their place in the history. If one comes after the latest user message, it is sent just before that message, which remains the prompt. Marvin's own system prompt is rendered again each turn; earlier copies are not sent. System messages saved before Marvin 3.3.2 or added with `add_messages` are also not sent; use `add_system_message` to include them.
+
 ## Inspect history and usage
 
 ```python
@@ -46,6 +60,6 @@ messages = thread.get_messages()
 usage = thread.get_usage()
 ```
 
-Use `get_messages_async` and `get_usage_async` in async code. Database configuration is described in [configuration](/guides/configuration).
+`get_messages` leaves out system messages unless you pass `include_system_messages=True`. Use `get_messages_async` and `get_usage_async` in async code. Database configuration is described in [configuration](/guides/configuration).
 
 Threads keep conversation history. [Memory](/concepts/memory) stores facts that agents can retrieve by semantic search; its persistence depends on the provider.
