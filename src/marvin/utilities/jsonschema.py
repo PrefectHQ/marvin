@@ -283,6 +283,18 @@ def schema_to_type(
     if "enum" in schema:
         return create_enum(f"Enum_{len(_classes)}", schema["enum"])
 
+    # anyOf / oneOf are how pydantic and most other generators spell a union
+    # (an optional field becomes anyOf of the type and null), so they must
+    # become a Union here too. Falling through to the type check below
+    # returned Any for these schemas and dropped every constraint.
+    for keyword in ("anyOf", "oneOf"):
+        variants = schema.get(keyword)
+        if isinstance(variants, list) and variants:
+            variant_types = tuple(
+                schema_to_type(variant, schemas) for variant in variants
+            )
+            return Union[variant_types]  # type: ignore[valid-type]
+
     schema_type = schema.get("type")
     if not schema_type:
         return Any
@@ -297,12 +309,8 @@ def schema_to_type(
         has_null = type(None) in types
         types = [t for t in types if t is not type(None)]
         if has_null:
-            from typing import Union
-
             combined = Union[tuple(types)] if len(types) > 1 else types[0]
             return combined | None
-        from typing import Union
-
         return Union[tuple(types)]
 
     return _get_from_type_handler(schema, schemas)(schema)
