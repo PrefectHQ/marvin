@@ -537,6 +537,46 @@ class TestUnionTypes:
         assert result.id == 123
         assert result.data is None
 
+    @pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
+    def test_combinator_optional_string(self, keyword):
+        # This is the shape pydantic emits for an optional field. It used to
+        # convert to Any, so an integer was accepted for a string field.
+        schema = {keyword: [{"type": "string"}, {"type": "null"}]}
+        validator = TypeAdapter(jsonschema_to_type(schema))
+        assert validator.validate_python("test") == "test"
+        assert validator.validate_python(None) is None
+        with pytest.raises(ValidationError):
+            validator.validate_python(123)
+
+    def test_anyof_inside_object_property(self):
+        schema = {
+            "type": "object",
+            "title": "AnyOfPerson",
+            "properties": {
+                "name": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            },
+            "required": ["name"],
+        }
+        validator = TypeAdapter(jsonschema_to_type(schema))
+        assert validator.validate_python({"name": None}).name is None
+        with pytest.raises(ValidationError):
+            validator.validate_python({"name": 123})
+
+    def test_anyof_keeps_variant_constraints(self):
+        schema = {
+            "anyOf": [
+                {"type": "string", "minLength": 3},
+                {"type": "integer", "minimum": 0},
+            ]
+        }
+        validator = TypeAdapter(jsonschema_to_type(schema))
+        assert validator.validate_python("test") == "test"
+        assert validator.validate_python(10) == 10
+        with pytest.raises(ValidationError):
+            validator.validate_python("ab")
+        with pytest.raises(ValidationError):
+            validator.validate_python(-1)
+
 
 class TestFormatTypes:
     """Test suite for format type validation."""
