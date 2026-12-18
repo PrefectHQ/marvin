@@ -311,19 +311,30 @@ class Thread:
                 query = query.where(DBMessage.created_at > after)
 
             if not include_system_messages and limit is not None and limit > 0:
-                # Hidden rows must not consume the requested history window.
-                # Stream batches so we can stop once enough visible rows are found.
-                stream = await session.stream_scalars(
-                    query.execution_options(yield_per=100)
-                )
+                # Start with only the rows needed for a fully visible window.
+                # Increase the fetch size when a whole batch is hidden.
+                max_batch_size = 100
+                batch_size = min(limit, max_batch_size)
+                stream = await session.stream_scalars(query)
                 messages: list[Message] = []
                 try:
-                    async for db_message in stream:
-                        message = db_message.to_message()
-                        if not _has_system_part(message.message):
-                            messages.append(message)
-                            if len(messages) == limit:
-                                break
+                    while len(messages) < limit:
+                        batch = await stream.fetchmany(batch_size)
+                        if not batch:
+                            break
+
+                        previous_count = len(messages)
+                        for db_message in batch:
+                            message = db_message.to_message()
+                            if not _has_system_part(message.message):
+                                messages.append(message)
+                                if len(messages) == limit:
+                                    break
+
+                        if len(messages) == previous_count:
+                            batch_size = min(batch_size * 2, max_batch_size)
+                        else:
+                            batch_size = min(limit - len(messages), max_batch_size)
                 finally:
                     await stream.close()
                 messages.reverse()

@@ -10,6 +10,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.profiles import ModelProfile
+from sqlalchemy import event
 
 import marvin
 from marvin import Thread
@@ -22,7 +23,8 @@ from marvin.tasks.task import Task
 from marvin.thread import Message
 
 
-async def test_automatic_memory_uses_latest_visible_messages() -> None:
+@pytest.mark.parametrize("hidden_count", [0, 300], ids=["visible", "system-gap"])
+async def test_automatic_memory_uses_latest_visible_messages(hidden_count: int) -> None:
     class RecordingMemoryProvider(MemoryProvider):
         def __init__(self) -> None:
             self.queries: list[str] = []
@@ -45,13 +47,11 @@ async def test_automatic_memory_uses_latest_visible_messages() -> None:
     await thread._ensure_thread_exists()
     start = datetime(2025, 1, 1, tzinfo=UTC)
     history = [
-        UserMessage("obsolete dialogue"),
+        *[UserMessage(f"obsolete dialogue {i}") for i in range(104)],
         UserMessage("Remember the red folder."),
         AgentMessage("I will use the red folder."),
         UserMessage("Find it tomorrow."),
-        SystemMessage("Keep future answers concise."),
-        SystemMessage("Use metric units."),
-        SystemMessage("Another hidden rule."),
+        *[SystemMessage(f"hidden rule {i}") for i in range(hidden_count)],
     ]
     async with get_async_session() as session:
         session.add_all(
@@ -61,21 +61,32 @@ async def test_automatic_memory_uses_latest_visible_messages() -> None:
             for index, message in enumerate(history)
         )
 
-    await Orchestrator(tasks=[], thread=thread)._check_memories(
-        actor=Agent(memories=[memory]), assigned_tasks=[]
-    )
+    loaded_rows = 0
+
+    def record_load(_message: DBMessage, _context: Any) -> None:
+        nonlocal loaded_rows
+        loaded_rows += 1
+
+    # Observe recall before the orchestrator reads history again for model replay.
+    event.listen(DBMessage, "load", record_load)
+    try:
+        await Orchestrator(tasks=[], thread=thread)._check_memories(
+            actor=Agent(memories=[memory]), assigned_tasks=[]
+        )
+    finally:
+        event.remove(DBMessage, "load", record_load)
 
     assert len(provider.queries) == 1
     query = provider.queries[0]
     assert "obsolete dialogue" not in query
-    assert "Keep future answers concise." not in query
-    assert "Use metric units." not in query
-    assert "Another hidden rule." not in query
+    assert "hidden rule" not in query
     assert (
         query.index("Remember the red folder.")
         < query.index("I will use the red folder.")
         < query.index("Find it tomorrow.")
     )
+    if hidden_count == 0:
+        assert loaded_rows == 3
 
 
 @pytest.mark.asyncio
