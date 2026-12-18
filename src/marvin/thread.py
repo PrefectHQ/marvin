@@ -263,7 +263,8 @@ class Thread:
         Args:
             before: Only return messages before this timestamp
             after: Only return messages after this timestamp
-            limit: Maximum number of messages to return
+            limit: Maximum number of messages to return after system-message filtering.
+                Returns the newest matching messages, in chronological order.
             include_system_messages: Whether to include system messages
         Returns:
             List of messages in chronological order
@@ -289,7 +290,8 @@ class Thread:
         Args:
             before: Only return messages before this timestamp
             after: Only return messages after this timestamp
-            limit: Maximum number of messages to return
+            limit: Maximum number of messages to return after system-message filtering.
+                Returns the newest matching messages, in chronological order.
             include_system_messages: Whether to include system messages
         Returns:
             List of messages in chronological order
@@ -307,6 +309,36 @@ class Thread:
                 query = query.where(DBMessage.created_at < before)
             if after is not None:
                 query = query.where(DBMessage.created_at > after)
+
+            if not include_system_messages and limit is not None and limit > 0:
+                # Start with only the rows needed for a fully visible window.
+                # Increase the fetch size when a whole batch is hidden.
+                max_batch_size = 100
+                batch_size = min(limit, max_batch_size)
+                stream = await session.stream_scalars(query)
+                messages: list[Message] = []
+                try:
+                    while len(messages) < limit:
+                        batch = await stream.fetchmany(batch_size)
+                        if not batch:
+                            break
+
+                        previous_count = len(messages)
+                        for db_message in batch:
+                            message = db_message.to_message()
+                            if not _has_system_part(message.message):
+                                messages.append(message)
+                                if len(messages) == limit:
+                                    break
+
+                        if len(messages) == previous_count:
+                            batch_size = min(batch_size * 2, max_batch_size)
+                        else:
+                            batch_size = min(limit - len(messages), max_batch_size)
+                finally:
+                    await stream.close()
+                messages.reverse()
+                return messages
 
             if limit is not None:
                 query = query.limit(limit)

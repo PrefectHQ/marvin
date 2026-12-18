@@ -1,10 +1,153 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from pydantic_ai.messages import ModelRequest, ModelResponse, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    SystemPromptPart,
+    UserPromptPart,
+)
 
+from marvin.database import DBMessage, get_async_session
 from marvin.engine.llm import AgentMessage, SystemMessage, UserMessage
 from marvin.thread import Message, Thread
+
+
+async def _store_history(thread: Thread, messages: list[ModelMessage]) -> datetime:
+    """Store history with distinct timestamps so window assertions are deterministic."""
+    await thread._ensure_thread_exists()
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    async with get_async_session() as session:
+        session.add_all(
+            DBMessage.from_message(
+                thread.id, message, created_at=start + timedelta(seconds=index)
+            )
+            for index, message in enumerate(messages)
+        )
+    return start
+
+
+async def test_history_limit_counts_visible_messages() -> None:
+    thread = Thread()
+    await _store_history(
+        thread,
+        [
+            UserMessage("Remember the red folder."),
+            AgentMessage("I will use the red folder."),
+            SystemMessage("Keep future answers concise."),
+            SystemMessage("Use metric units."),
+        ],
+    )
+
+    messages = await thread.get_messages_async(limit=2)
+    assert [m.message.parts[0].content for m in messages] == [
+        "Remember the red folder.",
+        "I will use the red folder.",
+    ]
+    # The synchronous wrapper shares the same selection semantics.
+    assert thread.get_messages(limit=2) == messages
+    assert [
+        m.message.parts[0].content
+        for m in await thread.get_messages_async(limit=2, include_system_messages=True)
+    ] == ["Keep future answers concise.", "Use metric units."]
+
+
+@pytest.mark.parametrize("limit", [0, 1, 2, 10, None, -1])
+@pytest.mark.parametrize("include_system_messages", [False, True])
+async def test_history_limit_boundaries(
+    limit: int | None, include_system_messages: bool
+) -> None:
+    thread = Thread()
+    assert (
+        await thread.get_messages_async(
+            limit=limit, include_system_messages=include_system_messages
+        )
+        == []
+    )
+    await _store_history(
+        thread,
+        [UserMessage("first"), SystemMessage("hidden"), AgentMessage("last")],
+    )
+    expected = (
+        ["first", "hidden", "last"] if include_system_messages else ["first", "last"]
+    )
+    if limit == 0:
+        expected = []
+    elif limit is not None and limit > 0:
+        expected = expected[-limit:]
+    assert [
+        m.message.parts[0].content
+        for m in await thread.get_messages_async(
+            limit=limit, include_system_messages=include_system_messages
+        )
+    ] == expected
+
+
+async def test_history_limit_skips_all_system_message_forms() -> None:
+    thread = Thread()
+    marked = SystemMessage("application rule")
+    marked.metadata = {"marvin_system_source": "application"}
+    mixed = ModelRequest(
+        parts=[SystemPromptPart("rendered rule"), UserPromptPart("mixed")]
+    )
+    await _store_history(
+        thread,
+        [
+            UserMessage("old"),
+            marked,
+            UserMessage("recent"),
+            SystemMessage("unmarked"),
+            AgentMessage("newest"),
+            mixed,
+            *[SystemMessage(f"hidden {i}") for i in range(105)],
+        ],
+    )
+    assert [
+        m.message.parts[0].content for m in await thread.get_messages_async(limit=2)
+    ] == ["recent", "newest"]
+    assert [
+        m.message.parts[0].content for m in await thread.get_messages_async(limit=10)
+    ] == ["old", "recent", "newest"]
+
+
+async def test_history_limit_with_only_system_messages() -> None:
+    thread = Thread()
+    await _store_history(thread, [SystemMessage("one"), SystemMessage("two")])
+    assert await thread.get_messages_async(limit=2) == []
+
+
+async def test_history_limit_respects_time_window_and_thread() -> None:
+    thread = Thread()
+    start = await _store_history(
+        thread,
+        [
+            UserMessage("at after"),
+            UserMessage("older eligible"),
+            SystemMessage("hidden"),
+            UserMessage("recent"),
+            AgentMessage("newest eligible"),
+            SystemMessage("trailing hidden"),
+            UserMessage("at before"),
+        ],
+    )
+    await _store_history(Thread(), [UserMessage(f"other thread {i}") for i in range(6)])
+    messages = await thread.get_messages_async(
+        after=start,
+        before=start + timedelta(seconds=6),
+        limit=2,
+    )
+    assert [m.message.parts[0].content for m in messages] == [
+        "recent",
+        "newest eligible",
+    ]
+    assert [
+        m.message.parts[0].content
+        for m in await thread.get_messages_async(
+            after=start, before=start + timedelta(seconds=6), limit=10
+        )
+    ] == ["older eligible", "recent", "newest eligible"]
 
 
 def test_basic_message_handling():
