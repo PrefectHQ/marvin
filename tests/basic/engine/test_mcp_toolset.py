@@ -31,3 +31,26 @@ async def test_fastmcp_tool_calls_and_cleanup():
     finally:
         await manager.cleanup()
     assert not toolset.client.is_connected()
+
+
+async def test_reused_manager_scopes_toolsets_to_each_agent() -> None:
+    from fastmcp import FastMCP
+
+    writer = Agent(mcp_servers=[FastMCP("writing")])
+    reviewer = Agent(mcp_servers=[FastMCP("review")])
+    writing = writer.get_mcp_servers()[0]
+    review = reviewer.get_mcp_servers()[0]
+    both = Agent(mcp_servers=[review, writing, review])
+    manager = MCPManager()
+    try:
+        writer_servers = await manager.start_servers(writer)
+        assert await manager.start_servers(reviewer) == [review]
+        assert writer_servers == [writing]
+        assert await manager.start_servers(both) == [review, writing]
+        assert await manager.start_servers(Agent()) == []
+        assert await manager.start_servers(writer) == [writing]
+        assert writing.client.is_connected() and review.client.is_connected()
+    finally:
+        await manager.cleanup()
+    assert not writing.client.is_connected()
+    assert not review.client.is_connected()

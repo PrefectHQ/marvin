@@ -73,7 +73,7 @@ class MCPManager:
             logger.debug(
                 f"[MCPManager] Actor {actor.name} is not an Agent or does not have get_mcp_servers method."
             )
-            return self.active_servers
+            return []
 
         servers_to_manage = actor.get_mcp_servers()
 
@@ -81,12 +81,14 @@ class MCPManager:
             logger.debug(
                 f"[MCPManager] Actor {actor.name} has no configured MCP servers."
             )
-            return self.active_servers
+            return []
 
         logger.debug(
             f"[MCPManager] Found {len(servers_to_manage)} server configurations."
         )
 
+        # Connections live for the thread, but each turn gets the actor's own tools.
+        actor_servers: dict[int, MCPToolset] = {}
         for i, server in enumerate(servers_to_manage):
             server_id = id(server)
             server_repr = f"#{i + 1} {_get_server_name(server)}"
@@ -96,14 +98,14 @@ class MCPManager:
                 logger.debug(
                     f"[MCPManager] Server {server_repr} is already running, reusing."
                 )
-                if server not in self.active_servers:
-                    self.active_servers.append(server)
+                actor_servers[server_id] = server
                 continue
 
             try:
                 await self.exit_stack.enter_async_context(server)
                 self.active_servers.append(server)
                 self._started_server_ids.add(server_id)
+                actor_servers[server_id] = server
                 logger.debug(
                     f"[MCPManager] Context successfully entered for server {server_repr}."
                 )
@@ -113,10 +115,8 @@ class MCPManager:
                     exc_info=True,
                 )
 
-        logger.debug(
-            f"[MCPManager] {len(self.active_servers)} active servers available."
-        )
-        return self.active_servers
+        logger.debug(f"[MCPManager] {len(actor_servers)} active servers available.")
+        return list(actor_servers.values())
 
     async def cleanup(self):
         """Clean up all started MCP servers."""
