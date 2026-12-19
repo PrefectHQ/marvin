@@ -23,7 +23,10 @@ from marvin.tasks.task import Task
 from marvin.thread import Message
 
 
-async def test_overlapping_runs_restore_their_own_thread_context():
+@pytest.mark.parametrize("first_exit", ["success", "cancel", "error"])
+async def test_overlapping_runs_restore_their_own_thread_context(
+    first_exit: str,
+) -> None:
     shared = Thread()
     await shared.add_user_message_async("Shared history")
     first_started, second_started = asyncio.Event(), asyncio.Event()
@@ -36,6 +39,8 @@ async def test_overlapping_runs_restore_their_own_thread_context():
             assert Thread.get_current() is shared
             started.set()
             await finish.wait()
+            if text == "first" and first_exit == "error":
+                raise RuntimeError("first model failed")
             yield {
                 0: DeltaToolCall(
                     name=info.output_tools[0].name,
@@ -46,14 +51,19 @@ async def test_overlapping_runs_restore_their_own_thread_context():
         inherited = Thread.get_current()
         previous = Thread()
         with previous:
-            assert (
-                await marvin.run_async(
-                    "Run a task",
-                    agents=[Agent(model=FunctionModel(stream_function=respond))],
-                    thread=shared,
-                )
-                == text
+            task = marvin.run_async(
+                "Run a task",
+                agents=[Agent(model=FunctionModel(stream_function=respond))],
+                thread=shared,
             )
+            if text == "first" and first_exit == "cancel":
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            elif text == "first" and first_exit == "error":
+                with pytest.raises(RuntimeError, match="first model failed"):
+                    await task
+            else:
+                assert await task == text
             assert Thread.get_current() is previous
         assert Thread.get_current() is inherited
 
@@ -66,7 +76,10 @@ async def test_overlapping_runs_restore_their_own_thread_context():
         second = asyncio.create_task(run_second())
         try:
             await second_started.wait()
-            finish_first.set()
+            if first_exit == "cancel":
+                first.cancel()
+            else:
+                finish_first.set()
             await first
             finish_second.set()
             await second
