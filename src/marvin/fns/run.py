@@ -39,9 +39,34 @@ async def run_tasks_async(
 ) -> list[Task[Any]] | AsyncGenerator[Event, None]:
     """Run tasks either concurrently (if independent) or sequentially via orchestrator."""
     # If we have multiple independent tasks, run them concurrently
-    if len(tasks) > 1 and _tasks_are_independent(tasks):
+    # A thread is one ordered history, so tasks that share an explicit or
+    # current thread run through the orchestrator instead of concurrently.
+    shared_thread = thread if thread is not None else marvin.thread.get_current_thread()
+    independent = len(tasks) > 1 and _tasks_are_independent(tasks)
+    if shared_thread is None and independent:
         # Run independent tasks concurrently using asyncio.gather
-        await asyncio.gather(*[task.run_async() for task in tasks])
+        await asyncio.gather(
+            *[
+                task.run_async(raise_on_failure=raise_on_failure, handlers=handlers)
+                for task in tasks
+            ]
+        )
+        return tasks
+    elif (
+        shared_thread is not None
+        and independent
+        and len({id(task.get_actor()) for task in tasks}) > 1
+    ):
+        # One orchestrator only drives the first task's actor, so tasks assigned
+        # to other actors would stay pending. Run independent tasks one at a time
+        # on the shared thread instead, each with its own actor.
+        for task in tasks:
+            await run_tasks_async(
+                [task],
+                thread=shared_thread,
+                raise_on_failure=raise_on_failure,
+                handlers=handlers,
+            )
         return tasks
     else:
         # Use orchestrator for dependent tasks or single tasks
