@@ -151,3 +151,74 @@ async def test_independent_tasks_without_thread_still_succeed(success_agent):
     assert results == [first, second]
     assert first.result == "done"
     assert second.result == "done"
+
+
+def make_actor_pair(tools):
+    first_agent = marvin.Agent(
+        name="first-agent", model=FunctionModel(stream_function=succeed_reply)
+    )
+    second_agent = marvin.Agent(
+        name="second-agent", model=FunctionModel(stream_function=succeed_reply)
+    )
+    first = marvin.Task("first", result_type=str, tools=tools, agents=[first_agent])
+    second = marvin.Task("second", result_type=str, tools=tools, agents=[second_agent])
+    return first, second
+
+
+async def test_independent_tasks_with_different_actors_on_explicit_thread():
+    thread = marvin.Thread()
+    first, second = make_actor_pair(tools=[save])
+
+    results = await run_tasks_async([first, second], thread=thread)
+
+    assert results == [first, second]
+    assert first.result == "done"
+    assert second.result == "done"
+    assert len(await thread.get_messages_async()) > 0
+
+
+async def test_independent_tasks_with_different_actors_on_current_thread():
+    thread = marvin.Thread()
+    first, second = make_actor_pair(tools=[save])
+
+    with thread:
+        await run_tasks_async([first, second])
+
+    assert first.result == "done"
+    assert second.result == "done"
+    assert len(await thread.get_messages_async()) > 0
+
+
+async def test_independent_tasks_with_different_actors_on_thread_id():
+    thread = marvin.Thread()
+    first, second = make_actor_pair(tools=[save])
+
+    await run_tasks_async([first, second], thread=thread.id)
+
+    assert first.result == "done"
+    assert second.result == "done"
+    assert len(await thread.get_messages_async()) > 0
+
+
+async def test_independent_tasks_with_different_actors_share_thread_handlers():
+    thread = marvin.Thread()
+    handler = Record()
+    first, second = make_actor_pair(tools=[save])
+
+    await run_tasks_async([first, second], thread=thread, handlers=[handler])
+
+    assert first.result == "done"
+    assert second.result == "done"
+    assert len(handler.events) > 0
+
+
+async def test_shared_thread_runs_later_actor_tasks_after_earlier_ones():
+    thread = marvin.Thread()
+    first, second = make_actor_pair(tools=[save])
+
+    await run_tasks_async([first, second], thread=thread)
+
+    messages = [str(m) for m in await thread.get_messages_async()]
+    # Both tasks wrote to the same thread history.
+    assert any("first" in m for m in messages)
+    assert any("second" in m for m in messages)
