@@ -68,7 +68,7 @@ async def cast_async(
     Examples:
         ```python
         from marvin import cast_async
-        await cast_async("whats the answer to it all?, int) # 42
+        await cast_async("What is the answer to it all?", int) # 42
 
         await cast_async("three point five", float, instructions="Convert words to numbers") # 3.5
 
