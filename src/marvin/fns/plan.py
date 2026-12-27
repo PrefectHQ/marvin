@@ -1,5 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
 import marvin
 from marvin.agents.agent import Agent
@@ -75,6 +76,16 @@ def create_tasks(
     visited: set[int] = set()
     temp_visited: set[int] = set()  # for cycle detection
     task_map: dict[int, PlanTask] = {task.id: task for task in plan}
+    # Task.is_ready() waits for both subtasks and explicit dependencies.
+    # A parent therefore needs its children, not the other way around.
+    children: dict[int, list[int]] = {task_id: [] for task_id in task_map}
+    for task in task_map.values():
+        if task.parent_id is not None:
+            if task.parent_id not in task_map:
+                raise ValueError(
+                    f"Parent task {task.parent_id} not found for task {task.id}"
+                )
+            children[task.parent_id].append(task.id)
 
     def visit(task_id: int) -> None:
         if task_id in temp_visited:
@@ -87,13 +98,8 @@ def create_tasks(
         temp_visited.add(task_id)
         task = task_map[task_id]
 
-        # Visit parent first if it exists
-        if task.parent_id is not None:
-            if task.parent_id not in task_map:
-                raise ValueError(
-                    f"Parent task {task.parent_id} not found for task {task_id}"
-                )
-            visit(task.parent_id)
+        for child_id in children[task_id]:
+            visit(child_id)
 
         # Visit dependencies
         if task.depends_on_ids:
@@ -132,14 +138,16 @@ def create_tasks(
             ),
             allow_fail=plan_task.allow_fail,
             allow_skip=plan_task.allow_skip,
-            parent=(tasks[plan_task.parent_id] if plan_task.parent_id else parent_task),
+            parent=parent_task if plan_task.parent_id is None else None,
             depends_on=(
                 [tasks[id] for id in plan_task.depends_on_ids]
                 if plan_task.depends_on_ids
                 else None
             ),
         )
-        tasks.update({plan_task.id: task})
+        for child_id in children[plan_task.id]:
+            tasks[child_id].parent = task
+        tasks[plan_task.id] = task
 
     return list(tasks.values())
 
