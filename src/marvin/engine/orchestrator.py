@@ -27,6 +27,7 @@ from marvin.engine.events import (
     OrchestratorErrorEvent,
     OrchestratorStartEvent,
 )
+from marvin.engine.llm import SystemMessage
 from marvin.engine.streaming import handle_agentlet_events
 from marvin.handlers import AsyncHandler, Handler
 from marvin.handlers.print_handler import PrintHandler
@@ -34,7 +35,13 @@ from marvin.instructions import get_instructions
 from marvin.memory.memory import Memory
 from marvin.prompts import Template
 from marvin.tasks.task import Task
-from marvin.thread import Message, Thread, get_current_thread, get_thread
+from marvin.thread import (
+    Message,
+    Thread,
+    _is_replayable,
+    get_current_thread,
+    get_thread,
+)
 from marvin.utilities.logging import get_logger
 
 T = TypeVar("T")
@@ -339,40 +346,53 @@ class Orchestrator:
     async def _get_messages(
         self, actor: Actor, assigned_tasks: list[Task[Any]]
     ) -> tuple[str | Sequence[UserContent], list[Message]]:
-        system_prompt = await self.thread.add_system_message_async(
-            SystemPrompt(
-                actor=actor,
-                instructions=get_instructions(),
-                tasks=assigned_tasks,
-            ).render()
+        rendered_prompt = SystemPrompt(
+            actor=actor,
+            instructions=get_instructions(),
+            tasks=assigned_tasks,
+        ).render()
+        [system_prompt] = await self.thread.add_messages_async(
+            [SystemMessage(rendered_prompt)]
         )
 
-        message_history = await self.thread.get_messages_async(
-            include_system_messages=False
-        )
+        message_history = [
+            m
+            for m in await self.thread.get_messages_async(include_system_messages=True)
+            if _is_replayable(m.message)
+        ]
 
-        # Some providers require a non-empty prompt when the history has no
-        # trailing request that can be extracted as a user prompt.
-        user_prompt: str | Sequence[UserContent] = " "
-        if (
-            message_history
-            and (last_message := message_history[-1].message).kind == "request"
+        # Use the last message as the user prompt if it is one. System messages
+        # added after it stay in the history, so the model sees them before it.
+        last_index = next(
+            (
+                i
+                for i in reversed(range(len(message_history)))
+                if any(
+                    part.part_kind != "system-prompt"
+                    for part in message_history[i].message.parts
+                )
+            ),
+            None,
+        )
+        if last_index is not None and all(
+            part.part_kind == "user-prompt"
+            for part in message_history[last_index].message.parts
         ):
-            contents = [
-                part.content
-                for part in last_message.parts
-                if part.part_kind == "user-prompt"
-            ]
-            if contents and len(contents) == len(last_message.parts):
-                message_history = message_history[:-1]
-                if len(contents) == 1:
-                    user_prompt = contents[0]
-                else:
-                    user_prompt = [
-                        item
-                        for content in contents
-                        for item in ([content] if isinstance(content, str) else content)
-                    ]
+            parts = message_history.pop(last_index).message.parts
+            if len(parts) == 1:
+                user_prompt = parts[0].content
+            else:
+                user_prompt = []
+                for part in parts:
+                    if isinstance(part.content, str):
+                        user_prompt.append(part.content)
+                    else:
+                        user_prompt.extend(part.content)
+
+        # otherwise, use a minimal viable user prompt. Pydantic AI requires a
+        # user prompt and some providers do not allow empty prompts.
+        else:
+            user_prompt = " "
 
         return user_prompt, [system_prompt] + message_history
 

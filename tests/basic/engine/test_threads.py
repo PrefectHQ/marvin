@@ -37,6 +37,15 @@ def test_get_messages_doesnt_include_system_messages():
     assert all_messages[0].message.parts[0].content == "You are a helpful assistant"
 
 
+def test_get_messages_excludes_adjacent_system_messages():
+    thread = Thread()
+    thread.add_system_message("one")
+    thread.add_system_message("two")
+    thread.add_user_message("hi")
+
+    assert [m.message.parts[0].content for m in thread.get_messages()] == ["hi"]
+
+
 def test_conversation_flow():
     """Test a complete conversation flow with different message types."""
     thread = Thread()

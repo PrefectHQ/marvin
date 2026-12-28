@@ -32,6 +32,26 @@ message_adapter: TypeAdapter[PydanticAIMessage | list[PydanticAIMessage]] = Type
     PydanticAIMessage | list[PydanticAIMessage]
 )
 
+# Marks requests created by `add_system_message`. Other system messages may be
+# rendered prompts, including old rows and copied run history, where Pydantic AI
+# can drop request metadata. Only marked messages are replayed.
+_SYSTEM_SOURCE_KEY = "marvin_system_source"
+_APPLICATION_SOURCE = "application"
+
+
+def _has_system_part(message: PydanticAIMessage) -> bool:
+    return isinstance(message, ModelRequest) and any(
+        part.part_kind == "system-prompt" for part in message.parts
+    )
+
+
+def _is_replayable(message: PydanticAIMessage) -> bool:
+    """Whether a stored message belongs in the history sent to the model."""
+    return (
+        not _has_system_part(message)
+        or (message.metadata or {}).get(_SYSTEM_SOURCE_KEY) == _APPLICATION_SOURCE
+    )
+
 
 @dataclass(kw_only=True)
 class Message:
@@ -189,12 +209,14 @@ class Thread:
         return [db_m.to_message() for db_m in db_messages]
 
     def add_system_message(self, message: str) -> Message:
-        """Add a system message to the thread."""
+        """Add a system message to the thread and include it in later model calls."""
         return run_sync(self.add_system_message_async(message))
 
     async def add_system_message_async(self, message: str) -> Message:
-        """Add a system message to the thread."""
-        messages = await self.add_messages_async([SystemMessage(content=message)])
+        """Add a system message to the thread and include it in later model calls."""
+        system_message = SystemMessage(content=message)
+        system_message.metadata = {_SYSTEM_SOURCE_KEY: _APPLICATION_SOURCE}
+        messages = await self.add_messages_async([system_message])
         return messages[0]
 
     def add_user_message(self, message: str | Sequence[UserContent]) -> Message:
@@ -297,11 +319,7 @@ class Thread:
             messages = [db_m.to_message() for db_m in db_messages]
 
             if not include_system_messages:
-                for m in messages:
-                    if isinstance(m.message, ModelRequest) and any(
-                        p.part_kind == "system-prompt" for p in m.message.parts
-                    ):
-                        messages.remove(m)
+                messages = [m for m in messages if not _has_system_part(m.message)]
 
             return messages
 
