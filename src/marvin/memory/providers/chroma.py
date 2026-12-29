@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,24 +39,32 @@ class ChromaMemory(MemoryProvider):
         )
 
     async def add(self, memory_key: str, content: str) -> str:
-        collection = self.get_collection(memory_key)
         memory_id = str(uuid.uuid4())
-        collection.add(
-            documents=[content],
-            metadatas=[{"id": memory_id}],
-            ids=[memory_id],
-        )
+
+        def add_document() -> None:
+            self.get_collection(memory_key).add(
+                documents=[content],
+                metadatas=[{"id": memory_id}],
+                ids=[memory_id],
+            )
+
+        await asyncio.to_thread(add_document)
         return memory_id
 
     async def delete(self, memory_key: str, memory_id: str) -> None:
-        collection = self.get_collection(memory_key)
-        collection.delete(ids=[memory_id])
+        def delete_document() -> None:
+            self.get_collection(memory_key).delete(ids=[memory_id])
+
+        await asyncio.to_thread(delete_document)
 
     async def search(self, memory_key: str, query: str, n: int = 20) -> dict[str, str]:
-        results = self.get_collection(memory_key).query(
-            query_texts=[query],
-            n_results=n,
-        )
+        def query_collection() -> chromadb.QueryResult:
+            return self.get_collection(memory_key).query(
+                query_texts=[query],
+                n_results=n,
+            )
+
+        results = await asyncio.to_thread(query_collection)
         assert results["ids"] and results["documents"], "No results found"
         return dict(zip(results["ids"][0], results["documents"][0], strict=False))
 
