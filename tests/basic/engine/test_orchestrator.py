@@ -4,6 +4,7 @@ import pytest
 from pydantic_ai import ImageUrl
 from pydantic_ai.messages import (
     ModelMessage,
+    ModelRequest,
     SystemPromptPart,
     UserPromptPart,
 )
@@ -390,3 +391,37 @@ async def test_get_messages_with_complex_user_prompt():
 
     # There should be system message + 2 previous messages (the complex one was extracted)
     assert len(messages) == 3
+
+
+async def test_get_messages_preserves_all_user_prompt_parts():
+    thread = Thread()
+    orchestrator = Orchestrator(tasks=[], thread=thread)
+    image = ImageUrl(url="https://example.com/image.jpg")
+
+    await thread.add_messages_async(
+        [
+            ModelRequest(
+                parts=[
+                    UserPromptPart("First prompt"),
+                    UserPromptPart(["Describe this image:", image]),
+                    UserPromptPart("Last instruction"),
+                ],
+            ),
+        ]
+    )
+    await thread.add_system_message_async("First rule")
+    await thread.add_system_message_async("Second rule")
+
+    user_prompt, messages = await orchestrator._get_messages(
+        Agent(name="CurrentAgent"), [Task("Test task")]
+    )
+
+    assert user_prompt == [
+        "First prompt",
+        "Describe this image:",
+        image,
+        "Last instruction",
+    ]
+    rendered, *history = message_contents(messages)
+    assert "CurrentAgent" in rendered
+    assert history == ["First rule", "Second rule"]
