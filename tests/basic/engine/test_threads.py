@@ -3,6 +3,7 @@ import uuid
 import pytest
 from pydantic_ai.messages import ModelRequest, ModelResponse, UserPromptPart
 
+from marvin.database import utc_now
 from marvin.engine.llm import AgentMessage, SystemMessage, UserMessage
 from marvin.thread import Message, Thread
 
@@ -72,6 +73,19 @@ def test_conversation_flow():
     assert isinstance(all_messages[2].message, ModelResponse)  # Agent
     assert isinstance(all_messages[3].message, ModelRequest)  # User
     assert isinstance(all_messages[4].message, ModelResponse)  # Agent
+
+
+async def test_batch_order_with_equal_timestamps(monkeypatch):
+    timestamp = utc_now()
+    monkeypatch.setattr("marvin.database.utc_now", lambda: timestamp)
+    thread = Thread()
+    batch = [UserMessage("first"), UserMessage("second")]
+    await thread.add_messages_async(batch)
+
+    reopened = Thread(id=thread.id)
+    messages = await reopened.get_messages_async()
+    assert [m.message for m in messages] == batch
+    assert await reopened.get_messages_async(limit=1) == messages[-1:]
 
 
 def test_thread_persistence():

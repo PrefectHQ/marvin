@@ -12,7 +12,7 @@ from typing import Any, Sequence
 from pydantic import TypeAdapter
 from pydantic_ai.messages import UserContent
 from pydantic_ai.usage import RunUsage
-from sqlalchemy import select
+from sqlalchemy import literal_column, select
 
 from marvin.database import (
     DBLLMCall,
@@ -302,6 +302,10 @@ class Thread:
                 .where(DBMessage.thread_id == self.id)
                 .order_by(DBMessage.created_at.desc())
             )
+            # Batched messages can share a timestamp. Break ties before applying
+            # the limit and reversing the rows into chronological order.
+            if session.get_bind().dialect.name == "sqlite":
+                query = query.order_by(literal_column("rowid").desc())
 
             if before is not None:
                 query = query.where(DBMessage.created_at < before)
