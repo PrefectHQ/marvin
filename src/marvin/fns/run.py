@@ -31,6 +31,29 @@ def _tasks_are_independent(tasks: list[Task[Any]]) -> bool:
     return True
 
 
+async def _run_concurrently(tasks: list[Task[Any]]) -> None:
+    # Each root runs its own orchestrator. Serialize only roots whose
+    # orchestrators could pick up the same unfinished task.
+    async def run_after(task: Task[Any], previous: set[asyncio.Task[None]]) -> None:
+        if previous:
+            # The outer gather cancels each run. Do not recursively cancel
+            # the entire chain of earlier users of a shared prerequisite.
+            await asyncio.gather(*(asyncio.shield(run) for run in previous))
+        await task.run_async()
+
+    last_run: dict[Task[Any], asyncio.Task[None]] = {}
+    runs = []
+    for task in tasks:
+        pending = [t for t in Orchestrator._collect_tasks([task]) if t.is_incomplete()]
+        previous = {last_run[t] for t in pending if t in last_run}
+        run = asyncio.create_task(run_after(task, previous))
+        runs.append(run)
+        for t in pending:
+            last_run[t] = run
+
+    await asyncio.gather(*runs)
+
+
 async def run_tasks_async(
     tasks: list[Task[Any]],
     thread: Thread | str | None = None,
@@ -40,8 +63,7 @@ async def run_tasks_async(
     """Run tasks either concurrently (if independent) or sequentially via orchestrator."""
     # If we have multiple independent tasks, run them concurrently
     if len(tasks) > 1 and _tasks_are_independent(tasks):
-        # Run independent tasks concurrently using asyncio.gather
-        await asyncio.gather(*[task.run_async() for task in tasks])
+        await _run_concurrently(tasks)
         return tasks
     else:
         # Use orchestrator for dependent tasks or single tasks
