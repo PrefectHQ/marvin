@@ -448,16 +448,16 @@ def merge_defaults(
     if not data:
         # Start with parent default if available
         if parent_default:
-            result = dict(parent_default)
+            result = deepcopy(dict(parent_default))
         # Otherwise use schema default if available
         elif "default" in schema:
-            result = dict(schema["default"])
+            result = deepcopy(dict(schema["default"]))
         # Otherwise start empty
         else:
             result = {}
     # If we have data and a parent default, merge them
     elif parent_default:
-        result = dict(parent_default)
+        result = deepcopy(dict(parent_default))
         for key, value in data.items():
             if (
                 isinstance(value, dict)
@@ -477,9 +477,9 @@ def merge_defaults(
         # If property is missing, apply defaults in priority order
         if prop_name not in result:
             if parent_default and prop_name in parent_default:
-                result[prop_name] = parent_default[prop_name]
+                result[prop_name] = deepcopy(parent_default[prop_name])
             elif "default" in prop_schema:
-                result[prop_name] = prop_schema["default"]
+                result[prop_name] = deepcopy(prop_schema["default"])
 
         # If property exists and is an object, recursively merge
         if (

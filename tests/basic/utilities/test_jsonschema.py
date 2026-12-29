@@ -920,6 +920,27 @@ class TestSchemaHashing:
 class TestDefaultMerging:
     """Test suite for default value merging behavior."""
 
+    @pytest.mark.parametrize("source", ["schema", "property", "parent"])
+    def test_mutable_defaults_are_isolated_between_merges(self, source):
+        defaults = {"steps": [{"tools": ["search"]}]}
+        schema = {"properties": {}}
+        parent = None
+        if source == "parent":
+            parent = defaults
+        elif source == "property":
+            schema["properties"]["steps"] = {
+                "type": "array",
+                "default": defaults["steps"],
+            }
+        else:
+            schema["default"] = defaults
+
+        first = merge_defaults({}, schema, parent)
+        first["steps"][0]["tools"].append("summarize")
+
+        assert merge_defaults({}, schema, parent) == {"steps": [{"tools": ["search"]}]}
+        assert defaults == {"steps": [{"tools": ["search"]}]}
+
     def test_simple_merge(self):
         defaults = {"name": "anonymous", "age": 0}
         data = {"name": "test"}
