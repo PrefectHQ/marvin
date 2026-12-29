@@ -96,15 +96,9 @@ class Orchestrator:
             else:
                 handler._handle(event)
 
-    def get_all_tasks(
-        self, _filter: Literal["incomplete", "ready"] | None = None
-    ) -> list[Task[Any]]:
-        """Get all tasks, optionally filtered by status.
-
-        Filters:
-            - incomplete: tasks that are not yet complete
-            - ready: tasks that are ready to be run
-        """
+    @staticmethod
+    def _collect_tasks(tasks: Sequence[Task[Any]]) -> list[Task[Any]]:
+        """Collect the tasks reachable from these roots in execution order."""
         all_tasks: set[Task[Any]] = set()
         ordered_tasks: list[Task[Any]] = []
 
@@ -129,9 +123,20 @@ class Orchestrator:
             if task.parent:
                 collect_tasks(task.parent)
 
-        for task in self.tasks:
+        for task in tasks:
             collect_tasks(task)
+        return ordered_tasks
 
+    def get_all_tasks(
+        self, _filter: Literal["incomplete", "ready"] | None = None
+    ) -> list[Task[Any]]:
+        """Get all tasks, optionally filtered by status.
+
+        Filters:
+            - incomplete: tasks that are not yet complete
+            - ready: tasks that are ready to be run
+        """
+        ordered_tasks = self._collect_tasks(self.tasks)
         if _filter == "incomplete":
             return [t for t in ordered_tasks if t.is_incomplete()]
         elif _filter == "ready":
