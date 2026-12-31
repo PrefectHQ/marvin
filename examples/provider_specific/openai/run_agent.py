@@ -20,7 +20,7 @@ def write_file(path: str, content: str):
 
 writer = marvin.Agent(
     model=OpenAIChatModel(
-        "gpt-4o",
+        "gpt-6-luna",
         provider=OpenAIProvider(
             api_key=os.getenv("OPENAI_API_KEY"),
             base_url="https://api.openai.com/v1",

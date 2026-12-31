@@ -9,7 +9,7 @@ Marvin delegates model access to [Pydantic AI](https://ai.pydantic.dev/models/).
 
 ```bash
 export OPENAI_API_KEY="your-api-key"
-export MARVIN_AGENT_MODEL="openai:gpt-4o-mini"
+export MARVIN_AGENT_MODEL="openai:gpt-6-luna"
 ```
 
 Provider credentials use the provider's environment variables. Marvin-specific settings use the `MARVIN_` prefix.
@@ -19,7 +19,7 @@ Provider credentials use the provider's environment variables. Marvin-specific s
 ```python
 import marvin
 
-agent = marvin.Agent(model="openai:gpt-4o-mini")
+agent = marvin.Agent(model="openai:gpt-6-luna")
 answer = agent.run("What is 23 + 19?", result_type=int)
 ```
 
@@ -30,7 +30,7 @@ For Anthropic, export `ANTHROPIC_API_KEY` and use an Anthropic model identifier,
 ```python
 import marvin
 
-marvin.defaults.model = "openai:gpt-4o-mini"
+marvin.defaults.model = "openai:gpt-6-luna"
 ```
 
 For a temporary override:
@@ -39,7 +39,7 @@ For a temporary override:
 import marvin
 from marvin.defaults import override_defaults
 
-with override_defaults(model="openai:gpt-4o-mini"):
+with override_defaults(model="openai:gpt-6-luna"):
     answer = marvin.run("What is 23 + 19?", result_type=int)
 ```
 

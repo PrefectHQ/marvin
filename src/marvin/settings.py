@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     """Settings for Marvin.
 
     Settings can be set via environment variables with the prefix MARVIN_. For
-    example, MARVIN_AGENT_MODEL="openai:gpt-4o-mini"
+    example, MARVIN_AGENT_MODEL="openai:gpt-6-luna"
     """
 
     model_config = SettingsConfigDict(
@@ -117,7 +117,7 @@ class Settings(BaseSettings):
     # pydantic-ai adds and removes `KnownModelName` entries between releases,
     # so a literal-only type rejects valid model names, including this default.
     agent_model: KnownModelName | str = Field(
-        default="openai:gpt-4o",
+        default="openai:gpt-6-luna",
         description="The default model for agents, as a `provider:model` string.",
     )
 

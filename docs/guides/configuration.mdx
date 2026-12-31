@@ -6,7 +6,7 @@ description: Configure storage, model defaults, and console output
 Marvin reads settings from environment variables and a `.env` file in the current directory. Environment variables take precedence. Set them before importing Marvin.
 
 ```bash
-export MARVIN_AGENT_MODEL="openai:gpt-4o-mini"
+export MARVIN_AGENT_MODEL="openai:gpt-6-luna"
 export MARVIN_HOME_PATH="/path/to/marvin-data"
 export MARVIN_ENABLE_DEFAULT_PRINT_HANDLER=false
 ```
@@ -41,7 +41,7 @@ See the [settings API](/api-reference/marvin-settings) for the complete set of f
 import marvin
 
 marvin.settings.enable_default_print_handler = False
-marvin.defaults.model = "openai:gpt-4o-mini"
+marvin.defaults.model = "openai:gpt-6-luna"
 ```
 
 Model and memory defaults are initialized from settings during import. Change `marvin.defaults` when changing those defaults at runtime. Use [model configuration](/guides/configure-llms) for agent-specific models and temporary overrides.

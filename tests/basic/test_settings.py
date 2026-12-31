@@ -18,4 +18,4 @@ def test_agent_model_accepts_names_outside_known_model_names(
 def test_agent_model_default_validates(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("MARVIN_AGENT_MODEL", raising=False)
 
-    assert Settings().agent_model == "openai:gpt-4o"
+    assert Settings().agent_model == "openai:gpt-6-luna"

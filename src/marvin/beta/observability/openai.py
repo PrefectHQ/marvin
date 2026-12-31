@@ -22,7 +22,7 @@ to automatically capture the current runtime context:
     import marvin
     from marvin.beta.observability.openai import observable
 
-    agent = marvin.Agent(name="analyst", model="openai:gpt-4o")
+    agent = marvin.Agent(name="analyst", model="openai:gpt-6-luna")
 
     @task
     async def summarize(text: str) -> str:
@@ -160,7 +160,7 @@ def openai_request_kwargs(**metadata: str) -> dict[str, Any]:
         @task
         async def generate(prompt: str) -> str:
             response = await client.chat.completions.create(
-                model="gpt-4o",
+                model="gpt-6-luna",
                 messages=[{"role": "user", "content": prompt}],
                 **openai_request_kwargs(),
             )
