@@ -121,7 +121,7 @@ class PostMessage(EndTurn):
         logger.debug(
             f"{actor.friendly_name()}: Posting message to thread: {self.message}",
         )
-        await thread.add_message_async(AgentMessage(content=self.message))
+        await thread.add_messages_async([AgentMessage(content=self.message)])
 
 
 class DelegateToActor(EndTurn):
@@ -192,12 +192,12 @@ def create_plan_subtasks(parent_task: "Task[Any]") -> type[PlanSubtasks]:
 
         async def run(self, thread: Thread, actor: "Actor"):
             # create tasks in a new thread to avoid interrupting the function call
-            with marvin.Thread() as thread:
+            with marvin.Thread() as plan_thread:
                 tasks = await marvin.plan_async(
                     instructions=self.instructions,
                     agent=actor,
                     parent_task=parent_task,
-                    thread=thread,
+                    thread=plan_thread,
                 )
 
             msg = f"Subtasks created: {[t.friendly_name() for t in tasks]}"
