@@ -1,6 +1,5 @@
 """Settings for Marvin."""
 
-import os
 from pathlib import Path
 from typing import Literal
 
@@ -61,13 +60,11 @@ class Settings(BaseSettings):
         """Set and validate the database URL.
 
         Priority:
-        1. MARVIN_DATABASE_URL (from environment or .env file via os.getenv).
-        2. Default SQLite path if MARVIN_DATABASE_URL is not set.
-        This validator bypasses Pydantic's implicit fallback to an unprefixed DATABASE_URL from .env.
+        1. Explicit value (init argument, MARVIN_DATABASE_URL env var, or .env entry).
+        2. Default SQLite path if MARVIN_DATABASE_URL is not set or empty.
         """
-
-        if explicit_marvin_url := os.getenv("MARVIN_DATABASE_URL"):
-            return explicit_marvin_url
+        if v:
+            return v
 
         # If MARVIN_DATABASE_URL is not set, use the default SQLite path.
         home_path_val = info.data.get("home_path")
