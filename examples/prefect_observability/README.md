@@ -41,7 +41,7 @@ from prefect import flow, task
 import marvin
 from marvin.beta.observability.openai import observable
 
-agent = marvin.Agent(name="analyst", model="openai:gpt-4o")
+agent = marvin.Agent(name="analyst", model="openai:gpt-6-luna")
 
 @task
 async def summarize(text: str) -> str:

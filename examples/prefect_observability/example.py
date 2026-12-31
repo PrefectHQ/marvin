@@ -22,7 +22,7 @@ from marvin.beta.observability.openai import get_prefect_context, observable
 # Define your agent once, use it everywhere
 analyst = marvin.Agent(
     name="analyst",
-    model="openai:gpt-4o-mini",
+    model="openai:gpt-6-luna",
     instructions="You are a helpful analyst. Be concise.",
 )
 
