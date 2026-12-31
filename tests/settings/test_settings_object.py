@@ -53,3 +53,27 @@ def test_database_url_ignores_unprefixed_env_var_uses_default(
     assert settings.database_url.endswith("/.marvin/marvin.db")
     # Ensure it did not pick up the unprefixed DATABASE_URL
     assert settings.database_url != ignored_value
+
+
+def test_database_url_from_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MARVIN_DATABASE_URL", raising=False)
+    url = "sqlite+aiosqlite:///history.db"
+    (tmp_path / ".env").write_text(f"MARVIN_DATABASE_URL={url}\n")
+
+    assert Settings().database_url == url
+
+    monkeypatch.setenv("MARVIN_DATABASE_URL", "sqlite+aiosqlite:///override.db")
+    assert Settings().database_url == "sqlite+aiosqlite:///override.db"
+
+
+@pytest.mark.parametrize("entry", ["DATABASE_URL=ignored", "MARVIN_DATABASE_URL="])
+def test_database_url_dotenv_fallback(monkeypatch: pytest.MonkeyPatch, tmp_path, entry):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MARVIN_DATABASE_URL", raising=False)
+    (tmp_path / ".env").write_text(entry)
+
+    assert (
+        Settings(home_path=tmp_path).database_url
+        == f"sqlite+aiosqlite:///{tmp_path}/marvin.db"
+    )
