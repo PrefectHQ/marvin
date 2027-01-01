@@ -63,3 +63,53 @@ usage = thread.get_usage()
 `get_messages` leaves out system messages unless you pass `include_system_messages=True`. Use `get_messages_async` and `get_usage_async` in async code. Database configuration is described in [configuration](/guides/configuration).
 
 Threads keep conversation history. [Memory](/concepts/memory) stores facts that agents can retrieve by semantic search; its persistence depends on the provider.
+
+## Check usage per model response
+
+`thread.get_usage()` sums the recorded calls. A single call can include several model requests, for example when an agent uses a tool. Inspect the responses in each call's `completion` to see their individual token counts and estimated USD costs. Earlier responses can reappear in later prompts, so counting both sides would inflate the total.
+
+```python
+import marvin
+from pydantic_ai.messages import ModelResponse
+
+thread = marvin.Thread(id="support-example")
+responses = [
+    item.message
+    for call in thread.get_llm_calls()
+    for item in call.get_messages().completion
+    if isinstance(item.message, ModelResponse)
+]
+for response in responses:
+    usage = response.usage
+    print(response.model_name, usage.input_tokens, usage.output_tokens, usage.cost)
+```
+
+A cost of `None` means no price was recorded. If `usage.unmeasured_requests` is nonzero, the provider omitted usage. Treat the thread totals as incomplete.
+
+To compare prices for standard OpenAI or Anthropic text requests, export just the model and token counts. Pydantic AI includes cache reads and writes in the input total, and reasoning tokens in the output total.
+
+```python
+import json
+from pathlib import Path
+
+rows = []
+for response in responses:
+    usage = response.usage
+    if not response.model_name or usage.unmeasured_requests or not usage.total_tokens:
+        raise ValueError("Check missing usage or model names")
+    if usage.cache_write_1h_tokens:
+        raise ValueError("Price extended cache writes separately")
+    rows.append(
+        {
+            "model": response.model_name,
+            "input": usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens,
+            "cache_read": usage.cache_read_tokens,
+            "cache_write": usage.cache_write_tokens,
+            "output": usage.output_tokens,
+        }
+    )
+
+Path("usage.json").write_text(json.dumps({"requests": rows}), encoding="utf-8")
+```
+
+For example, [reduce-ai-costs](https://github.com/cheaper-inference/reduce-ai-costs) can compare list prices with Cheaper Inference's rates for this sample. With a local price snapshot, run `reduce-ai-costs --usage usage.json --catalog prices.json` offline in a directory containing only those files. The CLI also scans the working directory. Check the report for unmatched model names and verify aliases against the catalog. These estimates exclude tool fees and other non-token charges.
