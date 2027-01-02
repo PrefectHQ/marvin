@@ -107,6 +107,18 @@ class TestClassification:
         with pytest.raises(ValueError):
             labels.validate([3])  # Out of range
 
+    def test_labels_validation_rejects_booleans(self):
+        """Booleans are int subclasses but are not valid label indices."""
+        labels = Labels(["red", "green", "blue"])
+        for value in (True, False):
+            with pytest.raises(ValueError, match="Expected an integer index"):
+                labels.validate(value)
+
+        labels = Labels(["red", "green", "blue"], many=True)
+        for value in ([True], [False, 2], [0, True]):
+            with pytest.raises(ValueError, match="All elements must be integers"):
+                labels.validate(value)
+
     def test_labels_indexed_labels(self):
         """Test getting indexed labels."""
         # Raw values

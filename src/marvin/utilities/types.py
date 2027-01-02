@@ -107,7 +107,7 @@ class Labels:
                 raise ValueError(
                     "Empty list is not allowed for multi-label classification",
                 )
-            if not all(isinstance(i, int) for i in value):  # type: ignore[reportUnnecessaryIsinstance]
+            if not all(isinstance(i, int) and not isinstance(i, bool) for i in value):  # type: ignore[reportUnnecessaryIsinstance]
                 raise ValueError("All elements must be integers")
             if not all(0 <= i < len(self._labels) for i in value):
                 raise ValueError(
@@ -119,8 +119,8 @@ class Labels:
             # Map indices to actual values
             return [self._labels[i] for i in value]
 
-        # Single label case
-        if not isinstance(value, int):
+        # Single label case (bool is an int subclass, but not a valid index)
+        if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(
                 f"Expected an integer index for classification, got {type(value)}",
             )
